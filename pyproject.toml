@@ -24,6 +24,7 @@ anteroom = "anteroom.__main__:main"
 dev = [
   "httpx>=0.28,<1",
   "pytest>=8.4,<9",
+  "ruff>=0.15,<1",
 ]
 
 [tool.hatch.build.targets.wheel]

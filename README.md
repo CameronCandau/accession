@@ -126,6 +126,18 @@ For Docker, build with `docker build -f Containerfile -t localhost/anteroom:dev 
 
 Do not run `serve` and `ingest` concurrently against the same data directory.
 
+## Released container images
+
+Pushing a tag matching `v*` (whose version matches `project.version`) runs `.github/workflows/ci.yml`, builds `linux/amd64` and `linux/arm64` images, publishes them to GitHub Container Registry, and creates a GitHub release.
+
+Pull an exact release:
+
+```sh
+podman pull ghcr.io/cameroncandau/anteroom:0.1.0
+```
+
+Use the same image name in the `podman run` examples above instead of building locally. `latest` and `MAJOR.MINOR` tags are also published for convenience, but pin an exact version or digest for reproducible deployments. Public images can be pulled without authenticating to GitHub.
+
 ## Local development and execution
 
 Requires Nix with flakes on x86-64 or ARM64 Linux, or Python 3.13 with `uv`:

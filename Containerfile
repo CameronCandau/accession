@@ -19,13 +19,14 @@ RUN apt-get update \
     && useradd --create-home --uid 1000 media
 
 WORKDIR /app
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY anteroom ./anteroom
 COPY beetsplug ./beetsplug
-RUN uv sync --frozen --no-dev --no-install-project && chown -R media:media /app
+RUN uv sync --frozen --no-dev && chown -R media:media /app
 
 USER media
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=6 \
   CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=5).read()"]
-CMD ["python", "-m", "anteroom"]
+ENTRYPOINT ["python", "-m", "anteroom"]
+CMD ["serve"]
