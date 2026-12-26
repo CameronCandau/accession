@@ -1,0 +1,41 @@
+{% if jobs %}
+<div class="jobs-scroll">
+<table class="jobs">
+  <thead><tr><th>Media</th><th>Status</th><th>Message</th><th></th></tr></thead>
+  <tbody>
+  {% for job in jobs %}
+    {% set attention = job.reviewable or job.status == "needs_review" %}
+    {% set failed = job.status in ["failed", "rejected"] and not attention %}
+    <tr{% if attention %} class="job-attention"{% elif failed %} class="job-failed"{% endif %}>
+      <td>
+        {% if job.item_summary %}<strong>{{ job.item_summary }}</strong><br><small>{{ job.item_detail }}</small>
+        {% else %}<strong>{{ job.source_label or job.kind }}{% if job.manual %} · review requested{% endif %}</strong>{% endif %}
+        <br><span class="job-id">{{ job.source_label or job.kind }}{% if job.manual %} · review requested{% endif %} · Job <code>{{ job.id }}</code></span>
+        <br><code class="job-source">{{ job.source_name }}</code>
+      </td>
+      <td><span class="status {% if attention %}status-attention{% elif failed %}status-failed{% else %}status-{{ job.status }}{% endif %}">{{ job.status | replace("_", " ") }}</span>{% if job.attempts %}<br><small>attempt {{ job.attempts }}</small>{% endif %}</td>
+      <td class="message">{{ job.message }}</td>
+      <td><div class="actions">
+        <a href="/jobs/{{ job.id }}">Details</a>
+        {% if job.status in ["queued", "running"] %}
+        <form method="post" action="/api/jobs/{{ job.id }}/cancel"><button type="submit">Cancel</button></form>
+        {% elif job.reviewable %}
+        <a class="button attention" href="/jobs/{{ job.id }}/review">Review</a>
+        {% if job.review_action or job.recording_id or job.release_id %}<form method="post" action="/api/jobs/{{ job.id }}/retry"><button type="submit">Resume</button></form>{% endif %}
+        <form method="post" action="/api/jobs/{{ job.id }}/restart"><button type="submit">Start over</button></form>
+        {% elif job.status in ["failed", "rejected", "needs_review", "cancelled", "interrupted"] %}
+        <form method="post" action="/api/jobs/{{ job.id }}/retry"><button type="submit">Resume</button></form>
+        <form method="post" action="/api/jobs/{{ job.id }}/restart"><button type="submit">Start over</button></form>
+        {% endif %}
+        {% if job.status in ["complete", "failed", "rejected", "needs_review", "cancelled", "interrupted"] %}
+        <form method="post" action="/api/jobs/{{ job.id }}/purge" onsubmit="return confirm('Permanently purge this job, its logs, retained source media, and every library item imported by it?')"><button class="danger" type="submit">Purge</button></form>
+        {% endif %}
+      </div></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p>No jobs yet.</p>
+{% endif %}

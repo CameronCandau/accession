@@ -1,0 +1,221 @@
+# Anteroom
+
+Durable music intake queue that stages, validates, and imports media into a Beets-managed library. Built-in sources accept ZIP archives and local files or directories. Additional source types can be installed as plugins through a small provider API.
+
+Two modes are supported:
+
+- `serve`: trusted-network web UI, durable SQLite queue, and one serial worker. This is the container default.
+- `ingest SOURCE`: synchronous one-shot import with JSON output and no web server.
+
+There is no authentication. Anyone with network access can submit, review, cancel, and purge jobs. Bind it only to localhost or a trusted LAN/VPN; do not expose it directly to the internet.
+
+## ZIP and local inputs
+
+The web UI accepts ZIP uploads. The `ingest` command accepts a ZIP archive, an audio file, or a directory:
+
+```sh
+uv run python -m anteroom ingest ./incoming/album
+uv run python -m anteroom ingest ./incoming/album.zip
+```
+
+Mounted inputs are copied into managed staging; originals are not modified. ZIP extraction rejects traversal, links, executables, encryption, unsupported compression, duplicate paths, and configured size/count limits. Local inputs reject links, executables, special files, and configured size/count limits.
+
+## Source plugins
+
+Source plugins extend the application with URL-based or otherwise custom inputs. A plugin is a Python distribution that registers a provider in the `anteroom.sources` entry point group:
+
+```toml
+[project.entry-points."anteroom.sources"]
+example = "example_plugin:ExampleProvider"
+```
+
+Providers implement the protocol in `anteroom.plugins`:
+
+```python
+from anteroom.plugins import PLUGIN_API_VERSION, AuthStatus, SourcePlan, StageContext
+from anteroom.state import Config
+
+
+class ExampleProvider:
+    api_version = PLUGIN_API_VERSION
+    id = "example"
+    label = "Example"
+    accepts_url = True
+
+    def default_plan(self, config: Config) -> SourcePlan:
+        return SourcePlan(album_grouping="none", default_review_mode="tracks")
+
+    def initialize(self, config: Config) -> None:
+        """Create plugin-owned configuration under config.config_dir."""
+
+    def validate(self, config: Config) -> None:
+        """Raise RuntimeError when required plugin executables/configuration are missing."""
+
+    def auth_status(self, config: Config) -> AuthStatus | None:
+        return AuthStatus(authenticated=True)
+
+    def supports_url(self, value: str) -> bool:
+        return value.startswith("https://example.test/")
+
+    def stage(self, ctx: StageContext, value: str) -> SourcePlan | None:
+        ctx.run_tool("fetch", "example", ["example-tool", "--output", str(ctx.output_dir), value])
+        return self.default_plan(ctx.config)
+```
+
+Key points:
+
+- `PLUGIN_API_VERSION` is currently `1`. Providers with a different `api_version` are rejected at startup.
+- `id` must match `^[a-z0-9][a-z0-9_-]*$`, must be unique, and is stored as the job `kind`.
+- `accepts_url` controls whether the provider is offered in the web UI URL form and `/health`.
+- `default_plan()` returns a `SourcePlan` describing how the core should handle staged media:
+  - `album_grouping`: `all`, `same_directory`, or `none`
+  - `embedded_metadata_fallback`: try Beets embedded-metadata import when matching fails
+  - `default_review_mode`: `album` or `tracks`
+- The returned plan from `stage()` is persisted with the job and reused by review retries and retained-media imports.
+- `StageContext.run_tool()` runs an argv command through the core's logging, timeout, cancellation, and output-event machinery. Plugins own their executables, credentials, cookies, and configuration files.
+- `initialize()` and `validate()` run at application startup and before `ingest`.
+- Built-in providers are `archive` (ZIP archive) and `local` (local files).
+
+## Container
+
+Build once:
+
+```sh
+mkdir -p data
+podman build --format=docker --signature-policy=policy.json -t localhost/anteroom:dev .
+```
+
+Run the web service:
+
+```sh
+podman run --rm --name anteroom \
+  --userns=keep-id:uid=1000,gid=1000 \
+  --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1g \
+  --cap-drop=all --security-opt=no-new-privileges \
+  --pids-limit=256 --memory=2g \
+  -p 127.0.0.1:8080:8080 \
+  -v "$PWD/data:/data:Z" \
+  localhost/anteroom:dev
+```
+
+Open <http://127.0.0.1:8080>. Publish the port on a trusted interface only when required.
+
+Run a one-shot archive, file, or directory import:
+
+```sh
+podman run --rm \
+  --userns=keep-id:uid=1000,gid=1000 \
+  -v "$PWD/data:/data:Z" \
+  -v "$PWD/incoming:/input:ro,Z" \
+  localhost/anteroom:dev ingest /input/album
+```
+
+Supply manual metadata and an optional cover in the same one-shot operation:
+
+```sh
+podman run --rm \
+  --userns=keep-id:uid=1000,gid=1000 \
+  -v "$PWD/data:/data:Z" -v "$PWD/incoming:/input:ro,Z" \
+  localhost/anteroom:dev ingest /input/song.flac \
+  --artist 'Artist' --title 'Title' --album 'Album' --cover /input/cover.jpg
+```
+
+`--artist` and `--title` are required for one-shot manual imports. `--album-artist`, `--year`, `--genre`, and `--track` are optional.
+
+For Docker, build with `docker build -f Containerfile -t localhost/anteroom:dev .`; in the run examples replace `podman` with `docker`, replace `--userns=keep-id:uid=1000,gid=1000` with `--user "$(id -u):$(id -g)"`, and omit `:Z` on hosts without SELinux.
+
+Do not run `serve` and `ingest` concurrently against the same data directory.
+
+## Local development and execution
+
+Requires Nix with flakes on x86-64 or ARM64 Linux, or Python 3.13 with `uv`:
+
+```sh
+nix develop
+uv sync --frozen
+```
+
+Run any supported mode:
+
+```sh
+uv run python -m anteroom serve
+uv run python -m anteroom ingest ./incoming/album
+uv run python -m anteroom ingest ./incoming/album.zip
+uv run uvicorn anteroom.app:create_app --factory --reload  # development reload
+```
+
+Local data defaults to `./data`. Development checks are:
+
+```sh
+ruff check .
+uv run pytest
+nix flake check
+```
+
+## Expected behavior
+
+Every job stages media, rejects unsafe content, verifies audio with FFmpeg, and asks Beets to match, tag, move, and catalog it.
+
+- Unmatched local/archive media is retained under `data/rejected/` unless the provider's plan enables embedded-metadata fallback.
+- Retained tracks, albums, and playlists use one review form for staged tags, manual edits, covers, MusicBrainz matches, album imports, and independent-track imports. Multi-track reviews preserve playlist order, allow drag or button reordering, and can extract artists from either side of bulk titles.
+- Duplicate tracks are reused from the Beets library. Reviewed imports never create another copy merely because metadata was accepted.
+- ZIP and local jobs submitted with **Pause for metadata review before import** stop after validation and before Beets. Review can then use a MusicBrainz match, embedded tags, or edited metadata; it works for both single tracks and multi-track inputs.
+- Each job has a details page with retained and imported paths plus a bounded tail of every attempt log.
+- Imported outputs retain their Beets item ID, final path, metadata, and MusicBrainz IDs. View them in the UI or `GET /api/jobs/JOB_ID`.
+- `diagnose JOB_ID` and `GET /api/jobs/JOB_ID/diagnosis` return the durable attempt timeline, reused duplicates, outputs, and consistency warnings.
+- Restarted running jobs become `interrupted` and require an explicit retry.
+
+One-shot exit codes are `0` for complete, `2` for retained media needing review, and `1` for failure. It prints the final job and recorded outputs as JSON.
+
+## Configuration and health
+
+The first run creates configuration under `data/config`. Provider plugins may add their own files there during `initialize()`.
+
+`GET /health` returns `{"ok": true, "auth": [...]}` with one entry for each provider that reports an `AuthStatus`. The web UI displays a warning for each unauthenticated provider. `GET /health/ready` reflects startup validation and worker readiness.
+
+Optional environment settings:
+
+| Variable | Default |
+| --- | --- |
+| `ANTEROOM_DATA` | `data` locally, `/data` in the container |
+| `ANTEROOM_CONFIG` | `$ANTEROOM_DATA/config` |
+| `ANTEROOM_HOST` | `0.0.0.0` |
+| `ANTEROOM_TIMEOUT_SECONDS` | `3600` |
+| `ANTEROOM_MAX_ARCHIVE_BYTES` | 3 GiB |
+| `ANTEROOM_MAX_EXPANDED_BYTES` | 10 GiB |
+| `ANTEROOM_MAX_ARCHIVE_FILES` | `5000` |
+| `ANTEROOM_LOG_RETENTION_DAYS` | `30` |
+
+`BEET_BIN` and `FFPROBE_BIN` may override tool executable names. Plugin executables are configured by the plugin itself.
+If a custom Beets plugin list is used, it must retain `anteroom` for output provenance.
+
+## Data and maintenance
+
+```text
+data/
+├── config/                 # Beets and provider configuration
+├── library/                # final Beets-managed media
+├── rejected/               # retained review/failure input
+├── staging/                # active work
+└── state/                  # SQLite databases, uploads, logs, provenance events
+```
+
+Use Beets directly for library maintenance:
+
+```sh
+podman exec -it anteroom beet ls
+podman exec -it anteroom beet remove QUERY
+
+BEETSDIR="$PWD/data/config/beets" uv run beet ls
+BEETSDIR="$PWD/data/config/beets" uv run beet remove QUERY
+```
+
+Use `beet remove -d QUERY` only when the matching catalog entries and media files should both be deleted.
+
+A player such as Navidrome should mount `data/library` read-only and maintain its own database. Backups are external to this application; preserve `data/library`, `data/state`, and configuration in `data/config`.
+
+Logs go to stdout and `data/state/logs/`. Source URLs and media titles may appear in them and should be treated as private.
+
+## Scope and verification
+
+This is a single-node application with one worker. It has no accounts, distributed storage, task broker, backup scheduler, or concurrent-writer coordination. Automated tests use fake tools and providers; real source plugins and container behavior still require operator smoke tests with real credentials, configuration, and network access.

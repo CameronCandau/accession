@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Review metadata · Anteroom</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+      body { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
+      form, article { border: 1px solid #8888; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+      input, select, button { box-sizing: border-box; font: inherit; padding: .55rem; }
+      input[type=text], input[type=number], input[type=file] { display: block; margin: .35rem 0 1rem; width: 100%; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { padding: .35rem; text-align: left; vertical-align: top; }
+      button { cursor: pointer; border: 1px solid #8888; border-radius: .4rem; background: Canvas; }
+      button:hover:not(:disabled) { border-color: CanvasText; }
+      button:disabled { cursor: not-allowed; opacity: .35; }
+      button.primary { border-color: #2563eb; background: #2563eb; color: white; }
+      button.primary:hover { background: #1d4ed8; }
+      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid #2563eb88; outline-offset: 2px; }
+      fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+      legend { font-weight: 700; margin-bottom: .5rem; }
+      .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+      .segmented label { border: 1px solid #8888; border-radius: .45rem; padding: .65rem; cursor: pointer; }
+      .segmented label:has(input:checked) { border-color: #2563eb; box-shadow: inset 0 0 0 1px #2563eb; }
+      .advanced form { border: 0; padding: 0; margin: 0; }
+      .help, .source-path { color: #777; }
+      .bulk-edit { display: flex; gap: .75rem; align-items: center; margin: 1rem 0; }
+      .track-list input { min-width: 8rem; margin: 0; }
+      .track-list tbody tr { border-top: 1px solid #8884; }
+      .reorder { display: flex; gap: .25rem; white-space: nowrap; }
+      .reorder button { padding: .4rem .55rem; }
+      .drag-handle { cursor: grab; }
+      .dragging { opacity: .5; }
+      .error { border-color: #c33; }
+      .penalties { color: #b76b00; }
+      .preview { display: grid; gap: 1rem; grid-template-columns: minmax(8rem, 12rem) 1fr; align-items: center; }
+      .preview img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+      .advanced { border: 1px solid #8888; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+      .advanced summary { cursor: pointer; font-weight: 700; }
+      .advanced[open] summary { margin-bottom: 1rem; }
+      audio { width: 100%; }
+      code { overflow-wrap: anywhere; }
+      @media (max-width: 42rem) {
+        .segmented { grid-template-columns: 1fr; }
+        .bulk-edit { align-items: stretch; flex-direction: column; }
+        .track-list thead { display: none; }
+        .track-list, .track-list tbody, .track-list tr, .track-list td { display: block; width: 100%; }
+        .track-list tr { border: 1px solid #8888; border-radius: .5rem; margin: .75rem 0; padding: .65rem; }
+        .track-list td { box-sizing: border-box; padding: .3rem 0; }
+        .track-list td[data-label]::before { content: attr(data-label); display: block; font-size: .85rem; font-weight: 700; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p><a href="/">← Jobs</a> · <a href="/jobs/{{ job.id }}">Job details</a></p>
+      <h1>Review metadata</h1>
+      <p><strong>{{ job.source_label or job.kind }}</strong> · attempt {{ job.attempts }}<br><code>{{ job.source_name }}</code></p>
+
+      {% if not album_review %}
+      <article class="preview">
+        {% if cover_name %}<img src="/jobs/{{ job.id }}/cover" alt="Current cover artwork">{% endif %}
+        <div>
+          <h2>Preview</h2>
+          <audio controls preload="metadata" src="/jobs/{{ job.id }}/media">Your browser cannot play this audio.</audio>
+        </div>
+      </article>
+      {% endif %}
+
+      {% if metadata_error %}<article class="error"><strong>Metadata read failed:</strong> {{ metadata_error }}</article>{% endif %}
+      <form method="post" action="/api/jobs/{{ job.id }}/review" enctype="multipart/form-data">
+        <h2>Import with reviewed metadata</h2>
+        {% if album_review %}
+        <fieldset>
+          <legend>Import as</legend>
+          <div class="segmented">
+            <label><input name="mode" type="radio" value="album" {% if default_review_mode == "album" %}checked{% endif %}> Album or release</label>
+            <label><input name="mode" type="radio" value="tracks" {% if default_review_mode == "tracks" %}checked{% endif %}> Independent tracks</label>
+          </div>
+        </fieldset>
+        {% else %}
+        <input name="mode" type="hidden" value="tracks">
+        {% endif %}
+        <label for="manual_artist">Track artist (default)</label>
+        <input id="manual_artist" name="artist" type="text" {% if not album_review %}required{% endif %} maxlength="500" value="{{ manual_metadata.artist or '' }}">
+        <p class="help">Used for tracks whose artist override is blank.</p>
+        <label for="manual_album">Album</label>
+        <input id="manual_album" name="album" type="text" maxlength="500" value="{{ manual_metadata.album or '' }}">
+        <label for="manual_albumartist">Album artist</label>
+        <input id="manual_albumartist" name="albumartist" type="text" maxlength="500" value="{{ manual_metadata.albumartist or '' }}">
+        <p class="help">Credits and groups the release as a whole; often the same as the track artist.</p>
+        <label for="manual_year">Year</label>
+        <input id="manual_year" name="year" type="number" min="1" max="9999" value="{{ manual_metadata.year or '' }}">
+        <label for="manual_genre">Genre</label>
+        <input id="manual_genre" name="genre" type="text" maxlength="500" value="{{ manual_metadata.genre or '' }}">
+        {% if album_review %}<div class="bulk-edit">
+          <select id="artist-side" aria-label="Artist position in titles">
+            <option value="auto">Auto-detect artist side</option>
+            <option value="left">Artist on left</option>
+            <option value="right">Artist on right</option>
+          </select>
+          <button id="split-titles" type="button">Extract artists from titles</button>
+          <span id="split-status" class="help" role="status" aria-live="polite"></span>
+        </div>{% endif %}
+        <table class="track-list">
+          <thead><tr><th>Order</th><th>Title</th><th>Artist override</th></tr></thead>
+          <tbody id="track-list">
+          {% for track in manual_tracks %}
+          <tr>
+            <td class="reorder">
+              <button class="drag-handle" type="button" draggable="true" aria-label="Drag {{ track.title or track.path }}">↕</button>
+              <button class="move-up" type="button" aria-label="Move {{ track.title or track.path }} up" {% if loop.first %}disabled{% endif %}>↑</button>
+              <button class="move-down" type="button" aria-label="Move {{ track.title or track.path }} down" {% if loop.last %}disabled{% endif %}>↓</button>
+            </td>
+            <td data-label="Title">
+              <input name="track_path" type="hidden" value="{{ track.path }}">
+              <input name="track_title" type="text" required maxlength="500" value="{{ track.title or track.path }}" aria-label="Title for {{ track.path }}">
+              <small class="source-path"><code>{{ track.path }}</code></small>
+            </td>
+            <td data-label="Artist override"><input name="track_artist" type="text" maxlength="500" placeholder="Uses default artist" value="{% if track.artist != manual_metadata.artist %}{{ track.artist or '' }}{% endif %}" aria-label="Artist override for {{ track.path }}"></td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        <label for="review_cover">Cover image (JPEG or PNG, optional)</label>
+        <input id="review_cover" name="cover" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+        {% if cover_name %}<p>Current cover: <code>{{ cover_name }}</code>. Uploading another replaces it.</p>{% endif %}
+        <button class="primary" type="submit">Import {% if album_review %}{{ manual_tracks | length }} tracks{% else %}this track{% endif %}</button>
+      </form>
+
+      <form method="get">
+        <h2>Search again</h2>
+        <label for="artist">Artist</label>
+        <input id="artist" name="artist" type="text" required value="{{ artist }}">
+        {% if album_review %}
+        <label for="album">Album</label>
+        <input id="album" name="album" type="text" required value="{{ album }}">
+        {% else %}
+        <label for="title">Title</label>
+        <input id="title" name="title" type="text" required value="{{ title }}">
+        {% endif %}
+        <button type="submit">Find candidates</button>
+      </form>
+
+      {% if candidate_error %}<article class="error"><strong>Candidate search failed:</strong> {{ candidate_error }}</article>{% endif %}
+
+      <h2>Beets candidates</h2>
+      {% for candidate in candidates %}
+      <article>
+        {% if album_review %}
+        <h3>{{ candidate.artist }} — {{ candidate.album }}</h3>
+        <p>{{ candidate.similarity }}% similarity · {{ candidate.matched_tracks }}/{{ candidate.tracks }} tracks{% if candidate.year %} · {{ candidate.year }}{% endif %}{% if candidate.country %} · {{ candidate.country }}{% endif %}</p>
+        {% else %}
+        <h3>{{ candidate.artist }} — {{ candidate.title }}</h3>
+        <p>
+          {{ candidate.similarity }}% similarity
+          {% if candidate.album %} · {{ candidate.album }}{% endif %}
+          {% if candidate.year %} · {{ candidate.year }}{% endif %}
+        </p>
+        {% endif %}
+        {% if candidate.penalties %}<p class="penalties">Differences: {{ candidate.penalties | join(", ") }}</p>{% endif %}
+        {% if album_review %}
+        <p><code>{{ candidate.release_id }}</code>{% if candidate.url %} · <a href="{{ candidate.url }}" target="_blank" rel="noreferrer">MusicBrainz</a>{% endif %}</p>
+        <form method="post" action="/api/jobs/{{ job.id }}/release">
+          <input type="hidden" name="release_id" value="{{ candidate.release_id }}">
+          <button type="submit">Use this release</button>
+        </form>
+        {% else %}
+        <p><code>{{ candidate.recording_id }}</code>{% if candidate.url %} · <a href="{{ candidate.url }}" target="_blank" rel="noreferrer">MusicBrainz</a>{% endif %}</p>
+        <form method="post" action="/api/jobs/{{ job.id }}/match">
+          <input type="hidden" name="recording_id" value="{{ candidate.recording_id }}">
+          <button type="submit">Use this match</button>
+        </form>
+        {% endif %}
+      </article>
+      {% else %}
+      {% if not candidate_error %}<p>No candidates found. Try different search terms or enter a recording ID below.</p>{% endif %}
+      {% endfor %}
+
+      <details class="advanced">
+        <summary>Advanced: use a MusicBrainz {% if album_review %}release{% else %}recording{% endif %} ID</summary>
+        <form method="post" action="/api/jobs/{{ job.id }}/{% if album_review %}release{% else %}match{% endif %}">
+          <label for="match_id">MusicBrainz {% if album_review %}release{% else %}recording{% endif %} UUID or URL</label>
+          <input id="match_id" name="{% if album_review %}release_id{% else %}recording_id{% endif %}" type="text" required>
+          <button type="submit">Use {% if album_review %}release{% else %}recording{% endif %}</button>
+        </form>
+      </details>
+    </main>
+    <script>
+      const trackList = document.querySelector("#track-list");
+      if (trackList) {
+        let dragged;
+        const splitButton = document.querySelector("#split-titles");
+        const splitStatus = document.querySelector("#split-status");
+        const artistSide = document.querySelector("#artist-side");
+        const defaultArtist = document.querySelector("#manual_artist");
+        const albumArtist = document.querySelector("#manual_albumartist");
+        const folded = value => value.trim().toLocaleLowerCase();
+        const updateControls = () => [...trackList.rows].forEach((row, index, rows) => {
+          row.querySelector(".move-up").disabled = index === 0;
+          row.querySelector(".move-down").disabled = index === rows.length - 1;
+        });
+        splitButton?.addEventListener("click", () => {
+          const rows = [...trackList.rows];
+          const parsed = rows.flatMap(row => {
+            const title = row.querySelector('[name="track_title"]');
+            const left = title.value.trim().match(/^(.+?)\s+[-–—]\s+(.+)$/u);
+            const right = title.value.trim().match(/^(.+)\s+[-–—]\s+(.+?)$/u);
+            return left ? [{
+              row,
+              title,
+              leftArtist: left[1].trim(),
+              leftTitle: left[2].trim(),
+              rightArtist: right[2].trim(),
+              rightTitle: right[1].trim(),
+            }] : [];
+          });
+          if (!parsed.length) {
+            splitStatus.textContent = "No titles with a spaced dash were found.";
+            return;
+          }
+          let side = artistSide.value;
+          if (side === "auto") {
+            const known = new Set([defaultArtist.value, albumArtist.value].map(folded).filter(Boolean));
+            const leftMatches = known.size && parsed.every(item => known.has(folded(item.leftArtist)));
+            const rightMatches = known.size && parsed.every(item => known.has(folded(item.rightArtist)));
+            const leftCommon = parsed.length === rows.length &&
+              new Set(parsed.map(item => folded(item.leftArtist))).size === 1;
+            const rightCommon = parsed.length === rows.length &&
+              new Set(parsed.map(item => folded(item.rightArtist))).size === 1;
+            if (leftMatches !== rightMatches) side = leftMatches ? "left" : "right";
+            else if (leftCommon !== rightCommon) side = leftCommon ? "left" : "right";
+            else {
+              splitStatus.textContent = "Could not infer the artist side; choose left or right.";
+              return;
+            }
+          }
+          parsed.forEach(item => {
+            item.artist = side === "left" ? item.leftArtist : item.rightArtist;
+            item.value = side === "left" ? item.leftTitle : item.rightTitle;
+          });
+          const commonArtist = parsed.length === rows.length &&
+            new Set(parsed.map(item => folded(item.artist))).size === 1;
+          if (commonArtist) defaultArtist.value = parsed[0].artist;
+          const currentDefault = folded(defaultArtist.value);
+          parsed.forEach(item => {
+            item.title.value = item.value;
+            item.row.querySelector('[name="track_artist"]').value =
+              commonArtist || folded(item.artist) === currentDefault ? "" : item.artist;
+          });
+          splitStatus.textContent = commonArtist
+            ? `Extracted shared artist “${parsed[0].artist}” from ${parsed.length} titles.`
+            : `Extracted artists from ${parsed.length} title${parsed.length === 1 ? "" : "s"}; review before importing.`;
+        });
+        trackList.addEventListener("dragstart", event => {
+          if (!event.target.closest(".drag-handle")) return;
+          dragged = event.target.closest("tr");
+          dragged.classList.add("dragging");
+          event.dataTransfer.effectAllowed = "move";
+        });
+        trackList.addEventListener("dragover", event => {
+          const row = event.target.closest("tr");
+          if (!dragged || !row || row === dragged) return;
+          event.preventDefault();
+          const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+          trackList.insertBefore(dragged, after ? row.nextSibling : row);
+          updateControls();
+        });
+        trackList.addEventListener("dragend", () => {
+          dragged?.classList.remove("dragging");
+          dragged = undefined;
+        });
+        trackList.addEventListener("click", event => {
+          const button = event.target.closest(".move-up, .move-down");
+          if (!button) return;
+          const row = button.closest("tr");
+          if (button.classList.contains("move-up") && row.previousElementSibling) {
+            trackList.insertBefore(row, row.previousElementSibling);
+          } else if (button.classList.contains("move-down") && row.nextElementSibling) {
+            trackList.insertBefore(row.nextElementSibling, row);
+          }
+          updateControls();
+        });
+      }
+    </script>
+  </body>
+</html>

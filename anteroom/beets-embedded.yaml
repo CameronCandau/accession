@@ -1,0 +1,3 @@
+import:
+  singletons: false
+  duplicate_action: skip

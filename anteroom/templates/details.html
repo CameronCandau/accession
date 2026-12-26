@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Job details · Anteroom</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+      body { max-width: 64rem; margin: 2rem auto; padding: 0 1rem; }
+      article { border: 1px solid #8888; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+      dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; }
+      dt { font-weight: bold; }
+      dd { margin: 0; overflow-wrap: anywhere; }
+      pre { max-height: 32rem; overflow: auto; padding: 1rem; background: #8881; white-space: pre-wrap; }
+      code { overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p><a href="/">← Jobs</a></p>
+      <h1>Job details</h1>
+      <dl>
+        <dt>ID</dt><dd><code>{{ job.id }}</code></dd>
+        <dt>Source</dt><dd>{{ job.source_label or job.kind }} · <code>{{ job.source_name }}</code></dd>
+        <dt>Status</dt><dd>{{ job.status }} · {{ job.message }}</dd>
+        <dt>Attempts</dt><dd>{{ job.attempts }}</dd>
+        <dt>Resolved outputs</dt><dd>{{ outputs | length }}</dd>
+        <dt>Created</dt><dd>{{ job.created_at }}</dd>
+        <dt>Updated</dt><dd>{{ job.updated_at }}</dd>
+      </dl>
+
+      {% for warning in warnings %}<article><strong>{{ warning.code | replace("_", " ") }}:</strong> {{ warning.message }}</article>{% endfor %}
+
+      {% if events %}
+      <h2>Timeline</h2>
+      <ol>{% for event in events %}<li><strong>{{ event.event | replace("_", " ") }}</strong>{% if event.reason_code %} · {{ event.reason_code | replace("_", " ") }}{% endif %} <small>{{ event.created_at }}</small></li>{% endfor %}</ol>
+      {% endif %}
+
+      {% if retained %}
+      <h2>Retained media</h2>
+      <ul>{% for path in retained %}<li><code>{{ path }}</code></li>{% endfor %}</ul>
+      {% endif %}
+
+      {% if outputs %}
+      <h2>Imported outputs</h2>
+      <ul>
+        {% for output in outputs %}
+        <li><strong>{{ output.artist }} — {{ output.title }}</strong><br><code>{{ output.path }}</code></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      <h2>Attempt logs</h2>
+      {% for attempt in attempts %}
+      <article>
+        <h3>Attempt {{ attempt.number }}</h3>
+        {% if attempt.log %}<pre>{{ attempt.log }}</pre>{% else %}<p>No transcript was recorded.</p>{% endif %}
+      </article>
+      {% else %}<p>This job has not started yet.</p>{% endfor %}
+    </main>
+  </body>
+</html>

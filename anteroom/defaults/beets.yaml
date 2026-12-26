@@ -1,0 +1,24 @@
+directory: "/data/library"
+library: "/data/state/beets.db"
+pluginpath: ["/app/beetsplug"]
+plugins: hook anteroom
+
+import:
+  move: true
+  copy: false
+  write: true
+  autotag: true
+  quiet: true
+  quiet_fallback: skip
+  duplicate_action: skip
+  singletons: true
+
+paths:
+  default: $albumartist/$album%aunique{}/$track $title
+  singleton: $artist/$title/$title
+  comp: Compilations/$album%aunique{}/$track $title
+
+hook:
+  hooks:
+    - event: before_item_moved
+      command: 'python -m anteroom.beets_bridge copy-cover "{source}" "{destination}"'
