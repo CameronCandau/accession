@@ -133,7 +133,7 @@ Pushing a tag matching `v*` (whose version matches `project.version`) runs `.git
 Pull an exact release:
 
 ```sh
-podman pull ghcr.io/cameroncandau/anteroom:0.1.0
+podman pull ghcr.io/cameroncandau/anteroom:0.1.1
 ```
 
 Use the same image name in the `podman run` examples above instead of building locally. `latest` and `MAJOR.MINOR` tags are also published for convenience, but pin an exact version or digest for reproducible deployments. Public images can be pulled without authenticating to GitHub.

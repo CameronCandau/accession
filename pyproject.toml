@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "anteroom-core"
-version = "0.1.0"
+version = "0.1.1"
 description = "Durable music intake queue for ZIP archives and local files with extensible source plugins"
 readme = "README.md"
 requires-python = ">=3.13"

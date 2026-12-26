@@ -323,6 +323,29 @@ def test_store_migrates_manual_job_fields(tmp_path: Path) -> None:
     assert job["manual"] == 1
     assert job["review_payload"] is None
 
+def test_store_connect_commits_and_closes_connection(tmp_path: Path) -> None:
+    cfg = config(tmp_path)
+    store = Store(cfg)
+    store.initialize()
+
+    with store.connect() as connection:
+        connection.execute("CREATE TABLE probe (value INTEGER)")
+        connection.execute("INSERT INTO probe VALUES (1)")
+
+    with pytest.raises(sqlite3.ProgrammingError):
+        connection.execute("SELECT value FROM probe")
+
+    with pytest.raises(RuntimeError):
+        with store.connect() as failing:
+            failing.execute("DELETE FROM probe")
+            raise RuntimeError("rollback")
+
+    with pytest.raises(sqlite3.ProgrammingError):
+        failing.execute("SELECT value FROM probe")
+
+    with store.connect() as reopened:
+        assert [row["value"] for row in reopened.execute("SELECT value FROM probe")] == [1]
+
 def test_store_persists_and_interrupts_running_job(tmp_path: Path) -> None:
     cfg = config(tmp_path)
     store = Store(cfg)
