@@ -6,9 +6,9 @@ from urllib.parse import urlparse
 import httpx
 import pytest
 
-from anteroom.app import LOG_TAIL_BYTES, create_app, parse_candidate_results, read_log_tail, templates
-from anteroom.core import Config
-from anteroom.plugins import PLUGIN_API_VERSION, AuthStatus, ProviderRegistry, SourcePlan
+from accession.app import LOG_TAIL_BYTES, create_app, parse_candidate_results, read_log_tail, templates
+from accession.core import Config
+from accession.plugins import PLUGIN_API_VERSION, AuthStatus, ProviderRegistry, SourcePlan
 
 
 class ExampleProvider:
@@ -37,7 +37,7 @@ class ExampleProvider:
 
 
 def example_registry() -> ProviderRegistry:
-    from anteroom.plugins import ArchiveProvider, LocalProvider
+    from accession.plugins import ArchiveProvider, LocalProvider
 
     return ProviderRegistry([ArchiveProvider(), LocalProvider(), ExampleProvider()])
 
@@ -213,8 +213,21 @@ def test_initialization_installs_defaults_without_overwriting_changes(tmp_path: 
     assert f'library: "{cfg.beets_database.resolve()}"' in beets_config.read_text()
     beets_config.write_text("plugins: hook\n")
     cfg.initialize()
-    assert "plugins: hook anteroom" in beets_config.read_text()
+    assert "plugins: hook accession" in beets_config.read_text()
     assert "pluginpath:" in beets_config.read_text()
+    beets_config.write_text(
+        "pluginpath: [\"/app/beetsplug\"]\n"
+        "plugins: hook anteroom\n"
+        "hook:\n"
+        "  hooks:\n"
+        "    - event: before_item_moved\n"
+        "      command: 'python -m anteroom.beets_bridge copy-cover \"{source}\" \"{destination}\"'\n"
+    )
+    cfg.initialize()
+    migrated = beets_config.read_text()
+    assert "plugins: hook accession" in migrated
+    assert "python -m accession.beets_bridge" in migrated
+    assert "anteroom" not in migrated
     beets_config.write_text("custom: true\n")
     cfg.initialize()
     assert beets_config.read_text() == "custom: true\n"
@@ -234,7 +247,7 @@ def test_review_search_and_selection(tmp_path: Path, monkeypatch: pytest.MonkeyP
     recording_id = "12345678-1234-4234-8234-123456789abc"
 
     monkeypatch.setattr(
-        "anteroom.app.load_candidates",
+        "accession.app.load_candidates",
         lambda *_args: {
             "source": {"artist": "Old Artist", "title": "Old Title"},
             "recommendation": "none",
@@ -287,11 +300,11 @@ def test_review_previews_media_and_accepts_manual_metadata(
     (downloads / "song.opus").write_bytes(b"audio")
     (downloads / "cover.png").write_bytes(b"cover")
     monkeypatch.setattr(
-        "anteroom.app.load_embedded_metadata",
+        "accession.app.load_embedded_metadata",
         lambda *_args: {"artist": "Embedded Artist", "title": "Embedded Title"},
     )
     monkeypatch.setattr(
-        "anteroom.app.load_candidates",
+        "accession.app.load_candidates",
         lambda *_args: {"source": {}, "candidates": []},
     )
 
@@ -381,7 +394,7 @@ def test_review_errors_are_recoverable(tmp_path: Path, monkeypatch: pytest.Monke
     def fail_candidates(*_args):
         raise RuntimeError("offline")
 
-    monkeypatch.setattr("anteroom.app.load_candidates", fail_candidates)
+    monkeypatch.setattr("accession.app.load_candidates", fail_candidates)
 
     async def check() -> None:
         transport = httpx.ASGITransport(app=app)
@@ -415,7 +428,7 @@ def test_album_review_searches_and_selects_release(tmp_path: Path, monkeypatch: 
     (downloads / "02.flac").write_bytes(b"two")
     release_id = "12345678-1234-4234-8234-123456789abc"
     monkeypatch.setattr(
-        "anteroom.app.load_album_candidates",
+        "accession.app.load_album_candidates",
         lambda *_args: {
             "source": {"artist": "Old Artist", "album": "Old Album"},
             "candidates": [
@@ -474,14 +487,14 @@ def test_playlist_review_accepts_shared_metadata_and_track_overrides(
     (downloads / "01.opus").write_bytes(b"one")
     (downloads / "02.opus").write_bytes(b"two")
     monkeypatch.setattr(
-        "anteroom.app.load_embedded_metadata_list",
+        "accession.app.load_embedded_metadata_list",
         lambda *_args: [
             {"path": "01.opus", "artist": "Shared Artist", "title": "One", "year": 20110427, "track": 1},
             {"path": "02.opus", "artist": "Shared Artist", "title": "Two", "year": 20110427, "track": 2},
         ],
     )
     monkeypatch.setattr(
-        "anteroom.app.load_album_candidates",
+        "accession.app.load_album_candidates",
         lambda *_args: {"source": {}, "candidates": []},
     )
 
@@ -539,10 +552,10 @@ def test_manual_review_edits_metadata_and_replaces_cover(tmp_path: Path, monkeyp
     (downloads / "song.opus").write_bytes(b"audio")
     (downloads / "cover.png").write_bytes(b"old-cover")
     monkeypatch.setattr(
-        "anteroom.app.load_embedded_metadata",
+        "accession.app.load_embedded_metadata",
         lambda *_args: {"artist": "Embedded Artist", "title": "Embedded Title"},
     )
-    monkeypatch.setattr("anteroom.core.validate_cover", lambda *_args: None)
+    monkeypatch.setattr("accession.core.validate_cover", lambda *_args: None)
 
     async def check() -> None:
         transport = httpx.ASGITransport(app=app)

@@ -6,7 +6,7 @@ import os
 from beets.plugins import BeetsPlugin
 
 
-class AnteroomPlugin(BeetsPlugin):
+class AccessionPlugin(BeetsPlugin):
     def __init__(self) -> None:
         super().__init__()
         self.register_listener("item_imported", self.item_imported)
@@ -14,7 +14,7 @@ class AnteroomPlugin(BeetsPlugin):
         self.register_listener("import_task_choice", self.import_task_choice)
 
     def import_task_choice(self, session, task) -> None:
-        selected = os.getenv("ANTEROOM_SELECTED_RELEASE")
+        selected = os.getenv("ACCESSION_SELECTED_RELEASE")
         if not selected:
             return
         match = next((candidate for candidate in task.candidates or [] if candidate.info.id == selected), None)
@@ -30,7 +30,7 @@ class AnteroomPlugin(BeetsPlugin):
 
     @staticmethod
     def _write(item) -> None:
-        manifest = os.getenv("ANTEROOM_OUTPUT_MANIFEST")
+        manifest = os.getenv("ACCESSION_OUTPUT_MANIFEST")
         if not manifest:
             return
         if not item.try_write():

@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE_NAME: ghcr.io/cameroncandau/anteroom
+  IMAGE_NAME: ghcr.io/cameroncandau/accession
 
 jobs:
   test:
@@ -100,5 +100,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" \
             --generate-notes \
-            --title "Anteroom ${GITHUB_REF_NAME#v}" \
+            --title "Accession ${GITHUB_REF_NAME#v}" \
             --notes "Container image: \`${IMAGE_NAME}:${GITHUB_REF_NAME#v}\` (digest: \`${{ steps.build.outputs.digest }}\`)"

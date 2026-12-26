@@ -65,7 +65,7 @@ def parse_results(output: str, identifier: str) -> dict[str, object]:
 
 
 def load_candidates(config: Config, path: Path, artist: str | None, title: str | None) -> dict[str, object]:
-    command = [sys.executable, "-m", "anteroom.beets_bridge", "candidates", str(path)]
+    command = [sys.executable, "-m", "accession.beets_bridge", "candidates", str(path)]
     if artist:
         command += ["--artist", artist]
     if title:
@@ -89,7 +89,7 @@ def load_album_candidates(
     command = [
         sys.executable,
         "-m",
-        "anteroom.beets_bridge",
+        "accession.beets_bridge",
         "album-candidates",
         os.path.commonpath(paths),
     ]
@@ -112,7 +112,7 @@ def load_album_candidates(
 
 def load_embedded_metadata(config: Config, path: Path) -> dict[str, object]:
     result = subprocess.run(
-        [sys.executable, "-m", "anteroom.beets_bridge", "metadata", str(path)],
+        [sys.executable, "-m", "accession.beets_bridge", "metadata", str(path)],
         capture_output=True,
         text=True,
         timeout=min(config.timeout_seconds, 60),
@@ -132,7 +132,7 @@ def load_embedded_metadata(config: Config, path: Path) -> dict[str, object]:
 
 def load_embedded_metadata_list(config: Config, root: Path) -> list[dict[str, object]]:
     result = subprocess.run(
-        [sys.executable, "-m", "anteroom.beets_bridge", "metadata-list", str(root)],
+        [sys.executable, "-m", "accession.beets_bridge", "metadata-list", str(root)],
         capture_output=True,
         text=True,
         timeout=min(config.timeout_seconds, 60),
@@ -168,14 +168,14 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
         config.validate()
         registry.validate(config)
         worker.start()
-        event(logging.getLogger("anteroom"), logging.INFO, "service_started", "Service started")
+        event(logging.getLogger("accession"), logging.INFO, "service_started", "Service started")
         try:
             yield
         finally:
-            event(logging.getLogger("anteroom"), logging.INFO, "service_stopping", "Service stopping")
+            event(logging.getLogger("accession"), logging.INFO, "service_stopping", "Service stopping")
             worker.stop()
 
-    app = FastAPI(title="anteroom", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="accession", version="0.1.1", lifespan=lifespan)
     app.state.config = config
     app.state.store = store
     app.state.worker = worker
@@ -333,7 +333,7 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
                 candidate_error = str(error)
         if not candidate_error:
             event(
-                logging.getLogger("anteroom"),
+                logging.getLogger("accession"),
                 logging.INFO,
                 "review_candidates",
                 "Loaded Beets candidates",

@@ -21,7 +21,7 @@ wheels = [
 ]
 
 [[package]]
-name = "anteroom-core"
+name = "accession-core"
 version = "0.1.1"
 source = { editable = "." }
 dependencies = [

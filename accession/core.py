@@ -32,7 +32,7 @@ MAX_COVER_BYTES = 10 * 1024 * 1024
 MAX_COVER_PIXELS = 40_000_000
 BEETS_ALBUM_CONFIG = Path(__file__).with_name("beets-album.yaml")
 BEETS_EMBEDDED_CONFIG = Path(__file__).with_name("beets-embedded.yaml")
-logger = logging.getLogger("anteroom")
+logger = logging.getLogger("accession")
 
 
 def tool_environment(config: Config) -> dict[str, str]:
@@ -257,7 +257,7 @@ def review_root(config: Config, job: dict[str, object]) -> Path:
 
 def existing_duplicates(config: Config, root: Path) -> list[dict[str, object]]:
     result = subprocess.run(
-        [sys.executable, "-m", "anteroom.beets_bridge", "duplicates", str(root)],
+        [sys.executable, "-m", "accession.beets_bridge", "duplicates", str(root)],
         capture_output=True,
         text=True,
         env=tool_environment(config),
@@ -574,7 +574,7 @@ class Worker:
                 "beets",
                 command,
                 log_file,
-                {"ANTEROOM_OUTPUT_MANIFEST": str(manifest), **(extra_environment or {})},
+                {"ACCESSION_OUTPUT_MANIFEST": str(manifest), **(extra_environment or {})},
             )
         finally:
             self.store.record_outputs(job_id, manifest)
@@ -584,7 +584,7 @@ class Worker:
         if not manifest.is_file():
             return
         result = subprocess.run(
-            [sys.executable, "-m", "anteroom.beets_bridge", "rollback", str(manifest)],
+            [sys.executable, "-m", "accession.beets_bridge", "rollback", str(manifest)],
             capture_output=True,
             text=True,
             env=tool_environment(self.config),
@@ -681,7 +681,7 @@ class Worker:
                         [
                             sys.executable,
                             "-m",
-                            "anteroom.beets_bridge",
+                            "accession.beets_bridge",
                             "apply",
                             str(files[0]),
                             str(recording_id),
@@ -801,7 +801,7 @@ class Worker:
                     [
                         sys.executable,
                         "-m",
-                        "anteroom.beets_bridge",
+                        "accession.beets_bridge",
                         "apply-review",
                         str(downloads),
                         str(metadata_file),
@@ -850,7 +850,7 @@ class Worker:
                     str(downloads),
                 ]
             selected_environment = (
-                {"ANTEROOM_SELECTED_RELEASE": str(release_id)} if release_id else None
+                {"ACCESSION_SELECTED_RELEASE": str(release_id)} if release_id else None
             )
             if review_action:
                 try:

@@ -18,7 +18,7 @@ from .log import event
 
 TERMINAL_STATUSES = {"complete", "failed", "rejected", "needs_review", "cancelled", "interrupted"}
 MANUAL_METADATA_FIELDS = ("artist", "title", "album", "albumartist", "year", "genre", "track")
-logger = logging.getLogger("anteroom")
+logger = logging.getLogger("accession")
 
 
 def now() -> str:
@@ -97,17 +97,17 @@ def normalize_review(values: dict[str, object]) -> dict[str, object]:
 
 @dataclass(frozen=True)
 class Config:
-    data_dir: Path = Path(os.getenv("ANTEROOM_DATA", "data"))
+    data_dir: Path = Path(os.getenv("ACCESSION_DATA", "data"))
     config_dir: Path = Path(
-        os.getenv("ANTEROOM_CONFIG", str(Path(os.getenv("ANTEROOM_DATA", "data")) / "config"))
+        os.getenv("ACCESSION_CONFIG", str(Path(os.getenv("ACCESSION_DATA", "data")) / "config"))
     )
     beet_bin: str = os.getenv("BEET_BIN", "beet")
     ffprobe_bin: str = os.getenv("FFPROBE_BIN", "ffprobe")
-    timeout_seconds: int = int(os.getenv("ANTEROOM_TIMEOUT_SECONDS", "3600"))
-    max_archive_bytes: int = int(os.getenv("ANTEROOM_MAX_ARCHIVE_BYTES", str(3 * 1024**3)))
-    max_expanded_bytes: int = int(os.getenv("ANTEROOM_MAX_EXPANDED_BYTES", str(10 * 1024**3)))
-    max_archive_files: int = int(os.getenv("ANTEROOM_MAX_ARCHIVE_FILES", "5000"))
-    log_retention_days: int = int(os.getenv("ANTEROOM_LOG_RETENTION_DAYS", "30"))
+    timeout_seconds: int = int(os.getenv("ACCESSION_TIMEOUT_SECONDS", "3600"))
+    max_archive_bytes: int = int(os.getenv("ACCESSION_MAX_ARCHIVE_BYTES", str(3 * 1024**3)))
+    max_expanded_bytes: int = int(os.getenv("ACCESSION_MAX_EXPANDED_BYTES", str(10 * 1024**3)))
+    max_archive_files: int = int(os.getenv("ACCESSION_MAX_ARCHIVE_FILES", "5000"))
+    log_retention_days: int = int(os.getenv("ACCESSION_LOG_RETENTION_DAYS", "30"))
 
     @property
     def state_dir(self) -> Path:
@@ -157,7 +157,7 @@ class Config:
             self.config_dir / "beets",
         ):
             path.mkdir(parents=True, exist_ok=True)
-        defaults = files("anteroom.defaults")
+        defaults = files("accession.defaults")
         destination = self.config_dir / "beets" / "config.yaml"
         if not destination.exists():
             content = defaults.joinpath("beets.yaml").read_text()
@@ -169,11 +169,15 @@ class Config:
             destination.write_text(content)
         else:
             content = destination.read_text()
-            if "plugins: hook\n" in content and "anteroom" not in content:
+            before = content
+            content = content.replace("plugins: hook anteroom\n", "plugins: hook accession\n")
+            content = content.replace("python -m anteroom.beets_bridge", "python -m accession.beets_bridge")
+            if "plugins: hook\n" in content and "accession" not in content:
                 plugin_path = json.dumps(str(Path(__file__).parent.parent / "beetsplug"))
-                content = content.replace("plugins: hook\n", "plugins: hook anteroom\n")
+                content = content.replace("plugins: hook\n", "plugins: hook accession\n")
                 if "pluginpath:" not in content:
                     content = f"pluginpath: [{plugin_path}]\n" + content
+            if content != before:
                 destination.write_text(content)
 
     def validate(self) -> None:

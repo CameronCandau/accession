@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "anteroom-core"
+name = "accession-core"
 version = "0.1.1"
 description = "Durable music intake queue for ZIP archives and local files with extensible source plugins"
 readme = "README.md"
@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.scripts]
-anteroom = "anteroom.__main__:main"
+accession = "accession.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -28,7 +28,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["anteroom", "beetsplug"]
+packages = ["accession", "beetsplug"]
 
 [tool.ruff]
 line-length = 120

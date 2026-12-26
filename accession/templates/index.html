@@ -4,7 +4,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Anteroom</title>
+  <title>Accession</title>
   <script src="/static/htmx.min.js"></script>
   <style>
     :root {
@@ -199,7 +199,7 @@
 
 <body>
   <main>
-    <h1>Anteroom</h1>
+    <h1>Accession</h1>
     {% for status in auth if not status.authenticated %}
     <article class="warning">
       {{ status.message or (status.label ~ " is not authenticated.") }}

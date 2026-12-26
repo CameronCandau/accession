@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from .state import Config
 
 PLUGIN_API_VERSION = 1
-ENTRY_POINT_GROUP = "anteroom.sources"
+ENTRY_POINT_GROUP = "accession.sources"
 PROVIDER_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 

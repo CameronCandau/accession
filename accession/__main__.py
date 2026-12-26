@@ -107,9 +107,9 @@ def ingest(
 def serve() -> None:
     configure_logging()
     uvicorn.run(
-        "anteroom.app:create_app",
+        "accession.app:create_app",
         factory=True,
-        host=os.getenv("ANTEROOM_HOST", "0.0.0.0"),
+        host=os.getenv("ACCESSION_HOST", "0.0.0.0"),
         port=8080,
         workers=1,
         access_log=False,
@@ -118,7 +118,7 @@ def serve() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="anteroom")
+    parser = argparse.ArgumentParser(prog="accession")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("serve", help="serve the trusted-network web UI")
     one_shot = commands.add_parser("ingest", help="ingest one URL, ZIP, audio file, or directory and exit")

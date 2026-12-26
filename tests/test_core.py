@@ -14,8 +14,8 @@ from urllib.parse import urlparse
 
 import pytest
 
-from anteroom.__main__ import ingest
-from anteroom.beets_bridge import (
+from accession.__main__ import ingest
+from accession.beets_bridge import (
     album_candidate_dict,
     apply_review,
     candidate_dict,
@@ -23,7 +23,7 @@ from anteroom.beets_bridge import (
     natural_path_key,
     rollback,
 )
-from anteroom.core import (
+from accession.core import (
     BEETS_ALBUM_CONFIG,
     BEETS_EMBEDDED_CONFIG,
     Config,
@@ -40,8 +40,8 @@ from anteroom.core import (
     validate_cover,
     validate_media,
 )
-from anteroom.log import JsonFormatter
-from anteroom.plugins import (
+from accession.log import JsonFormatter
+from accession.plugins import (
     PLUGIN_API_VERSION,
     ArchiveProvider,
     AuthStatus,
@@ -50,8 +50,8 @@ from anteroom.plugins import (
     SourcePlan,
     job_plan,
 )
-from anteroom.state import normalize_manual_metadata, normalize_review
-from beetsplug.anteroom import AnteroomPlugin
+from accession.state import normalize_manual_metadata, normalize_review
+from beetsplug.accession import AccessionPlugin
 
 
 def config(tmp_path: Path, **overrides) -> Config:
@@ -230,7 +230,7 @@ def test_manual_album_import_sets_one_album_date(
 
 def test_imported_item_metadata_is_written_before_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     manifest = tmp_path / "outputs.jsonl"
-    monkeypatch.setenv("ANTEROOM_OUTPUT_MANIFEST", str(manifest))
+    monkeypatch.setenv("ACCESSION_OUTPUT_MANIFEST", str(manifest))
     stores: list[bool] = []
     item = SimpleNamespace(
         id=1,
@@ -246,13 +246,13 @@ def test_imported_item_metadata_is_written_before_manifest(tmp_path: Path, monke
         store=lambda: stores.append(True),
     )
 
-    AnteroomPlugin._write(item)
+    AccessionPlugin._write(item)
 
     assert json.loads(manifest.read_text())["artist"] == "Artist"
     assert stores == [True]
     item.try_write = lambda: False
     with pytest.raises(RuntimeError, match="metadata could not be written"):
-        AnteroomPlugin._write(item)
+        AccessionPlugin._write(item)
 
 def test_cover_validation_checks_content_not_only_extension(tmp_path: Path) -> None:
     probe = executable(
@@ -488,7 +488,7 @@ def test_manual_playlist_imports_reviewed_tracks_as_singletons(
     assert selected
     commands: list[list[str]] = []
     worker = Worker(cfg, store, registry_with(FakeProvider()))
-    monkeypatch.setattr("anteroom.core.validate_media", lambda *_args: None)
+    monkeypatch.setattr("accession.core.validate_media", lambda *_args: None)
     monkeypatch.setattr(worker, "run_tool", lambda *_args: None)
 
     def run_beets(
@@ -543,7 +543,7 @@ def test_reviewed_album_reuses_duplicates_instead_of_creating_copies(
     assert selected
     commands: list[list[str]] = []
     worker = Worker(cfg, store)
-    monkeypatch.setattr("anteroom.core.validate_media", lambda *_args: None)
+    monkeypatch.setattr("accession.core.validate_media", lambda *_args: None)
     monkeypatch.setattr(worker, "run_tool", lambda *_args: None)
 
     def run_beets(
@@ -581,7 +581,7 @@ def test_partial_import_review_uses_the_complete_snapshot(
     claimed = store.claim_next()
     assert claimed
     worker = Worker(cfg, store, registry)
-    monkeypatch.setattr("anteroom.core.validate_media", lambda *_args: None)
+    monkeypatch.setattr("accession.core.validate_media", lambda *_args: None)
 
     def partial_import(*_args) -> None:
         root = cfg.staging_dir / f"{job['id']}-1" / "downloads"
@@ -591,7 +591,7 @@ def test_partial_import_review_uses_the_complete_snapshot(
             (root / name).rename(destination / name)
 
     monkeypatch.setattr(worker, "_run_beets", partial_import)
-    monkeypatch.setattr("anteroom.core.existing_duplicates", lambda *_args: [])
+    monkeypatch.setattr("accession.core.existing_duplicates", lambda *_args: [])
 
     worker.process(claimed)
 
@@ -648,9 +648,9 @@ def test_reviewed_album_reuses_existing_tracks_without_running_beets_again(
         store,
         registry_with(FakeProvider(plan=SourcePlan(album_grouping="same_directory", embedded_metadata_fallback=True))),
     )
-    monkeypatch.setattr("anteroom.core.validate_media", lambda *_args: None)
+    monkeypatch.setattr("accession.core.validate_media", lambda *_args: None)
     monkeypatch.setattr(worker, "run_tool", lambda *_args: None)
-    monkeypatch.setattr("anteroom.core.existing_duplicates", lambda *_args: existing)
+    monkeypatch.setattr("accession.core.existing_duplicates", lambda *_args: existing)
     monkeypatch.setattr(worker, "_run_beets", lambda *_args: pytest.fail("Beets must not reimport duplicates"))
 
     worker.process(selected)
@@ -689,7 +689,7 @@ def test_selected_release_uses_beets_search_id(tmp_path: Path, monkeypatch: pyte
         environment: dict[str, str] | None = None,
     ) -> None:
         commands.append(command)
-        assert environment == {"ANTEROOM_SELECTED_RELEASE": release_id}
+        assert environment == {"ACCESSION_SELECTED_RELEASE": release_id}
         destination = cfg.library_dir / "Album"
         destination.mkdir()
         staged = cfg.staging_dir / f"{job['id']}-2" / "downloads"
@@ -863,7 +863,7 @@ def test_attempt_rollback_forgets_compensated_outputs(tmp_path: Path, monkeypatc
     )
     store.record_outputs(str(job["id"]), manifest)
     monkeypatch.setattr(
-        "anteroom.core.subprocess.run",
+        "accession.core.subprocess.run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0, stdout='{"removed": [7], "absent": [], "conflicts": []}', stderr=""
         ),
@@ -898,7 +898,7 @@ def test_attempt_rollback_refuses_moved_beets_item(tmp_path: Path, monkeypatch: 
     store.record_outputs(str(job["id"]), manifest)
     moved = cfg.library_dir / "Elsewhere" / "Song.flac"
     monkeypatch.setattr(
-        "anteroom.core.subprocess.run",
+        "accession.core.subprocess.run",
         lambda *_args, **_kwargs: SimpleNamespace(
             returncode=0,
             stdout=json.dumps(
@@ -995,9 +995,9 @@ def test_beets_plugin_forces_operator_selected_release(monkeypatch: pytest.Monke
     selected = SimpleNamespace(info=SimpleNamespace(id="selected"))
     task = SimpleNamespace(candidates=[SimpleNamespace(info=SimpleNamespace(id="other")), selected])
     task.set_choice = lambda choice: setattr(task, "choice", choice)
-    monkeypatch.setenv("ANTEROOM_SELECTED_RELEASE", "selected")
+    monkeypatch.setenv("ACCESSION_SELECTED_RELEASE", "selected")
 
-    AnteroomPlugin().import_task_choice(None, task)
+    AccessionPlugin().import_task_choice(None, task)
 
     assert task.choice is selected
 
@@ -1050,7 +1050,7 @@ def test_cancel_during_spawn_stops_tool_and_cannot_complete(tmp_path: Path, monk
         worker.cancel("job")
         return real_popen(*args, **kwargs)
 
-    monkeypatch.setattr("anteroom.core.subprocess.Popen", cancelling_popen)
+    monkeypatch.setattr("accession.core.subprocess.Popen", cancelling_popen)
     with pytest.raises(ToolError):
         worker.run_tool("job", 1, "test", "fake", [tool], cfg.logs_dir / "job-1.log")
 
@@ -1087,7 +1087,7 @@ def test_json_formatter_emits_stable_fields() -> None:
     record.job_id = "abc"
     payload = json.loads(JsonFormatter().format(record))
     assert payload["level"] == "warning"
-    assert payload["service"] == "anteroom"
+    assert payload["service"] == "accession"
     assert payload["event"] == "test_event"
     assert payload["message"] == "hello world"
     assert payload["job_id"] == "abc"
@@ -1107,7 +1107,7 @@ def test_tool_output_is_transcribed_and_emitted(tmp_path: Path, monkeypatch: pyt
     def capture_event(_logger: object, _level: int, name: str, message: str, **fields: object) -> None:
         emitted.append((name, message, fields))
 
-    monkeypatch.setattr("anteroom.core.event", capture_event)
+    monkeypatch.setattr("accession.core.event", capture_event)
     transcript = cfg.logs_dir / "job-1.log"
     Worker(cfg, store).run_tool("job", 1, "test", "fake", [tool], transcript)
 
@@ -1131,7 +1131,7 @@ def test_tool_timeout_is_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     def capture_event(_logger: object, _level: int, name: str, _message: str, **_fields: object) -> None:
         names.append(name)
 
-    monkeypatch.setattr("anteroom.core.event", capture_event)
+    monkeypatch.setattr("accession.core.event", capture_event)
     with pytest.raises(ToolError, match="timed out"):
         Worker(cfg, store).run_tool("job", 1, "test", "fake", [tool], cfg.logs_dir / "job-1.log")
 
@@ -1199,7 +1199,7 @@ def test_provider_plan_is_persisted_and_preferred_over_defaults(tmp_path: Path) 
     assert claimed
     worker = Worker(cfg, store, registry)
     monkeypatch_validate = pytest.MonkeyPatch()
-    monkeypatch_validate.setattr("anteroom.core.validate_media", lambda *_args: None)
+    monkeypatch_validate.setattr("accession.core.validate_media", lambda *_args: None)
     try:
         worker.process(claimed)
     finally:
@@ -1292,7 +1292,7 @@ def test_provider_album_grouping_and_fallback_use_same_directory_layout(
     claimed = store.claim_next()
     assert claimed
     worker = Worker(cfg, store, registry)
-    monkeypatch.setattr("anteroom.core.validate_media", lambda *_args: None)
+    monkeypatch.setattr("accession.core.validate_media", lambda *_args: None)
     commands: list[tuple[str, list[str]]] = []
 
     def run_beets(
@@ -1428,7 +1428,7 @@ def test_selected_match_does_not_call_provider_again(tmp_path: Path, monkeypatch
     assert selected and selected["recording_id"] == recording_id
     commands: list[list[str]] = []
     worker = Worker(cfg, store, registry)
-    monkeypatch.setattr("anteroom.core.validate_media", lambda *_args: None)
+    monkeypatch.setattr("accession.core.validate_media", lambda *_args: None)
 
     def run_tool(
         _job_id: str,
@@ -1450,7 +1450,7 @@ def test_selected_match_does_not_call_provider_again(tmp_path: Path, monkeypatch
 
     assert store.get(str(job["id"]))["status"] == "complete"
     assert provider.stage_calls == 0
-    assert any("anteroom.beets_bridge" in command for command in commands)
+    assert any("accession.beets_bridge" in command for command in commands)
     assert not (cfg.rejected_dir / f"{job['id']}-1").exists()
 
 
@@ -1471,7 +1471,7 @@ def test_provider_album_completes_when_one_track_already_exists(
     claimed = store.claim_next()
     assert claimed
     worker = Worker(cfg, store, registry)
-    monkeypatch.setattr("anteroom.core.validate_media", lambda *_args: None)
+    monkeypatch.setattr("accession.core.validate_media", lambda *_args: None)
 
     calls = 0
 
@@ -1492,7 +1492,7 @@ def test_provider_album_completes_when_one_track_already_exists(
     existing.write_bytes(b"2")
     monkeypatch.setattr(worker, "_run_beets", run_beets)
     monkeypatch.setattr(
-        "anteroom.core.existing_duplicates",
+        "accession.core.existing_duplicates",
         lambda *_args: [
             {
                 "source_path": "02.flac",

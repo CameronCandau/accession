@@ -1,7 +1,7 @@
 directory: "/data/library"
 library: "/data/state/beets.db"
 pluginpath: ["/app/beetsplug"]
-plugins: hook anteroom
+plugins: hook accession
 
 import:
   move: true
@@ -21,4 +21,4 @@ paths:
 hook:
   hooks:
     - event: before_item_moved
-      command: 'python -m anteroom.beets_bridge copy-cover "{source}" "{destination}"'
+      command: 'python -m accession.beets_bridge copy-cover "{source}" "{destination}"'

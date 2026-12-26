@@ -6,7 +6,7 @@ import sys
 from datetime import UTC, datetime
 from typing import IO, Any
 
-SERVICE = "anteroom"
+SERVICE = "accession"
 STANDARD_FIELDS = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime"}
 
 

@@ -1,4 +1,4 @@
-# Anteroom
+# Accession
 
 Durable music intake queue that stages, validates, and imports media into a Beets-managed library. Built-in sources accept ZIP archives and local files or directories. Additional source types can be installed as plugins through a small provider API.
 
@@ -14,26 +14,26 @@ There is no authentication. Anyone with network access can submit, review, cance
 The web UI accepts ZIP uploads. The `ingest` command accepts a ZIP archive, an audio file, or a directory:
 
 ```sh
-uv run python -m anteroom ingest ./incoming/album
-uv run python -m anteroom ingest ./incoming/album.zip
+uv run python -m accession ingest ./incoming/album
+uv run python -m accession ingest ./incoming/album.zip
 ```
 
 Mounted inputs are copied into managed staging; originals are not modified. ZIP extraction rejects traversal, links, executables, encryption, unsupported compression, duplicate paths, and configured size/count limits. Local inputs reject links, executables, special files, and configured size/count limits.
 
 ## Source plugins
 
-Source plugins extend the application with URL-based or otherwise custom inputs. A plugin is a Python distribution that registers a provider in the `anteroom.sources` entry point group:
+Source plugins extend the application with URL-based or otherwise custom inputs. A plugin is a Python distribution that registers a provider in the `accession.sources` entry point group:
 
 ```toml
-[project.entry-points."anteroom.sources"]
+[project.entry-points."accession.sources"]
 example = "example_plugin:ExampleProvider"
 ```
 
-Providers implement the protocol in `anteroom.plugins`:
+Providers implement the protocol in `accession.plugins`:
 
 ```python
-from anteroom.plugins import PLUGIN_API_VERSION, AuthStatus, SourcePlan, StageContext
-from anteroom.state import Config
+from accession.plugins import PLUGIN_API_VERSION, AuthStatus, SourcePlan, StageContext
+from accession.state import Config
 
 
 class ExampleProvider:
@@ -82,20 +82,20 @@ Build once:
 
 ```sh
 mkdir -p data
-podman build --format=docker --signature-policy=policy.json -t localhost/anteroom:dev .
+podman build --format=docker --signature-policy=policy.json -t localhost/accession:dev .
 ```
 
 Run the web service:
 
 ```sh
-podman run --rm --name anteroom \
+podman run --rm --name accession \
   --userns=keep-id:uid=1000,gid=1000 \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,size=1g \
   --cap-drop=all --security-opt=no-new-privileges \
   --pids-limit=256 --memory=2g \
   -p 127.0.0.1:8080:8080 \
   -v "$PWD/data:/data:Z" \
-  localhost/anteroom:dev
+  localhost/accession:dev
 ```
 
 Open <http://127.0.0.1:8080>. Publish the port on a trusted interface only when required.
@@ -107,7 +107,7 @@ podman run --rm \
   --userns=keep-id:uid=1000,gid=1000 \
   -v "$PWD/data:/data:Z" \
   -v "$PWD/incoming:/input:ro,Z" \
-  localhost/anteroom:dev ingest /input/album
+  localhost/accession:dev ingest /input/album
 ```
 
 Supply manual metadata and an optional cover in the same one-shot operation:
@@ -116,13 +116,13 @@ Supply manual metadata and an optional cover in the same one-shot operation:
 podman run --rm \
   --userns=keep-id:uid=1000,gid=1000 \
   -v "$PWD/data:/data:Z" -v "$PWD/incoming:/input:ro,Z" \
-  localhost/anteroom:dev ingest /input/song.flac \
+  localhost/accession:dev ingest /input/song.flac \
   --artist 'Artist' --title 'Title' --album 'Album' --cover /input/cover.jpg
 ```
 
 `--artist` and `--title` are required for one-shot manual imports. `--album-artist`, `--year`, `--genre`, and `--track` are optional.
 
-For Docker, build with `docker build -f Containerfile -t localhost/anteroom:dev .`; in the run examples replace `podman` with `docker`, replace `--userns=keep-id:uid=1000,gid=1000` with `--user "$(id -u):$(id -g)"`, and omit `:Z` on hosts without SELinux.
+For Docker, build with `docker build -f Containerfile -t localhost/accession:dev .`; in the run examples replace `podman` with `docker`, replace `--userns=keep-id:uid=1000,gid=1000` with `--user "$(id -u):$(id -g)"`, and omit `:Z` on hosts without SELinux.
 
 Do not run `serve` and `ingest` concurrently against the same data directory.
 
@@ -133,7 +133,7 @@ Pushing a tag matching `v*` (whose version matches `project.version`) runs `.git
 Pull an exact release:
 
 ```sh
-podman pull ghcr.io/cameroncandau/anteroom:0.1.1
+podman pull ghcr.io/cameroncandau/accession:0.1.1
 ```
 
 Use the same image name in the `podman run` examples above instead of building locally. `latest` and `MAJOR.MINOR` tags are also published for convenience, but pin an exact version or digest for reproducible deployments. Public images can be pulled without authenticating to GitHub.
@@ -150,10 +150,10 @@ uv sync --frozen
 Run any supported mode:
 
 ```sh
-uv run python -m anteroom serve
-uv run python -m anteroom ingest ./incoming/album
-uv run python -m anteroom ingest ./incoming/album.zip
-uv run uvicorn anteroom.app:create_app --factory --reload  # development reload
+uv run python -m accession serve
+uv run python -m accession ingest ./incoming/album
+uv run python -m accession ingest ./incoming/album.zip
+uv run uvicorn accession.app:create_app --factory --reload  # development reload
 ```
 
 Local data defaults to `./data`. Development checks are:
@@ -189,17 +189,17 @@ Optional environment settings:
 
 | Variable | Default |
 | --- | --- |
-| `ANTEROOM_DATA` | `data` locally, `/data` in the container |
-| `ANTEROOM_CONFIG` | `$ANTEROOM_DATA/config` |
-| `ANTEROOM_HOST` | `0.0.0.0` |
-| `ANTEROOM_TIMEOUT_SECONDS` | `3600` |
-| `ANTEROOM_MAX_ARCHIVE_BYTES` | 3 GiB |
-| `ANTEROOM_MAX_EXPANDED_BYTES` | 10 GiB |
-| `ANTEROOM_MAX_ARCHIVE_FILES` | `5000` |
-| `ANTEROOM_LOG_RETENTION_DAYS` | `30` |
+| `ACCESSION_DATA` | `data` locally, `/data` in the container |
+| `ACCESSION_CONFIG` | `$ACCESSION_DATA/config` |
+| `ACCESSION_HOST` | `0.0.0.0` |
+| `ACCESSION_TIMEOUT_SECONDS` | `3600` |
+| `ACCESSION_MAX_ARCHIVE_BYTES` | 3 GiB |
+| `ACCESSION_MAX_EXPANDED_BYTES` | 10 GiB |
+| `ACCESSION_MAX_ARCHIVE_FILES` | `5000` |
+| `ACCESSION_LOG_RETENTION_DAYS` | `30` |
 
 `BEET_BIN` and `FFPROBE_BIN` may override tool executable names. Plugin executables are configured by the plugin itself.
-If a custom Beets plugin list is used, it must retain `anteroom` for output provenance.
+If a custom Beets plugin list is used, it must retain `accession` for output provenance.
 
 ## Data and maintenance
 
@@ -215,8 +215,8 @@ data/
 Use Beets directly for library maintenance:
 
 ```sh
-podman exec -it anteroom beet ls
-podman exec -it anteroom beet remove QUERY
+podman exec -it accession beet ls
+podman exec -it accession beet remove QUERY
 
 BEETSDIR="$PWD/data/config/beets" uv run beet ls
 BEETSDIR="$PWD/data/config/beets" uv run beet remove QUERY
