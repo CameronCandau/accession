@@ -4,10 +4,10 @@ Durable music intake queue that stages, validates, and imports media into a Beet
 
 Two modes are supported:
 
-- `serve`: trusted-network web UI, durable SQLite queue, and one serial worker. This is the container default.
+- `serve`: web UI with optional OIDC sign-in, durable SQLite queue, and one serial worker. This is the container default.
 - `ingest SOURCE`: synchronous one-shot import with JSON output and no web server.
 
-There is no authentication. Anyone with network access can submit, review, cancel, and purge jobs. Bind it only to localhost or a trusted LAN/VPN; do not expose it directly to the internet.
+Without OIDC configuration, anyone with network access can submit, review, cancel, and purge jobs. Bind this mode only to localhost or a trusted LAN/VPN. Enable OIDC behind an HTTPS reverse proxy for per-user jobs and collections.
 
 ## ZIP and local inputs
 
@@ -179,6 +179,39 @@ Every job stages media, rejects unsafe content, verifies audio with FFmpeg, and 
 
 One-shot exit codes are `0` for complete, `2` for retained media needing review, and `1` for failure. It prints the final job and recorded outputs as JSON.
 
+## OIDC and personal collections
+
+OIDC is optional and provider-agnostic. Configure all five settings below together; partial configuration fails startup:
+
+| Variable | Meaning |
+| --- | --- |
+| `ACCESSION_OIDC_ISSUER` | Exact HTTPS issuer from the identity provider, including any issuer path |
+| `ACCESSION_OIDC_CLIENT_ID` | Confidential web application's client ID |
+| `ACCESSION_OIDC_CLIENT_SECRET` | Client secret, supplied privately at runtime |
+| `ACCESSION_SESSION_SECRET` | Persistent random secret of at least 32 characters, supplied privately at runtime |
+| `ACCESSION_PUBLIC_URL` | External HTTPS origin, for example `https://accession.example.org`, without a path |
+
+Register `ACCESSION_PUBLIC_URL/auth/callback` as the exact redirect URI. The client uses discovery, authorization code flow with PKCE S256, and the `openid` scope. Restrict application access at the identity provider: every identity allowed to authenticate to this client can submit imports. Accession does not implement invitations or administrator roles.
+
+Sessions use a Secure, HttpOnly, host-only cookie and expire twelve hours after sign-in. Tokens are not retained after login. Sign out clears the local browser session; it does not sign out of the identity provider or revoke a copied session cookie. Rotate the session secret to invalidate all sessions. The proxy must preserve `Origin` and `Referer`; authenticated mutation requests require the configured origin in `Origin`, or a same-origin `Referer` when `Origin` is absent. Non-browser clients must send the session cookie and `Origin` header too. Health checks and static assets remain accessible without login.
+
+An internal user ID is linked to the exact issuer and subject, never an email address. Signed-in users can see and act on only their own jobs, including retained media and diagnostics. Existing jobs and local CLI imports remain unattributed and are not assigned to the first user who signs in. They are hidden in OIDC mode. Disabling OIDC restores trusted-network access to every job, so do not disable it while exposing the service to untrusted clients.
+
+Successful attributed jobs atomically add their resolved albums or standalone tracks to the requester's collection. Reusing an existing track records the new requester's job without copying the file. Albums use Beets album IDs and standalone tracks use Beets item IDs to resolve to stable Accession entry IDs; MusicBrainz IDs and filesystem paths do not determine collection identity. Partial, canceled, and failed jobs do not add membership until successfully completed. Existing anonymous imports enter the catalog when an attributed job successfully reuses them; there is no automatic historical attribution or bulk library import.
+
+`/collection` lists personal membership. A job's details page can add its resolved entries back after removal. The API supports:
+
+- `GET /api/me`: current internal user ID.
+- `GET /api/collection`: collection entries and their known track paths.
+- `POST /api/collection/ENTRY_ID`: add an existing catalog entry to your collection, idempotently. An entry ID deliberately shared with another user can be used to add that entry; it does not grant access to the original requester's jobs.
+- `POST /api/collection/ENTRY_ID/remove`: remove only your membership, idempotently.
+
+Removing membership preserves the shared files, other users' membership, and request attribution. A later successful request adds membership again. Web purge is disabled in OIDC mode. Purge and rollback also refuse to delete media already registered in the collection catalog, even if membership has since been removed; canonical media deletion requires deliberate operator maintenance.
+
+Beets manifests include album IDs for both imports and reused tracks. Accession updates catalog metadata and paths when a later successful job observes the same Beets objects. Direct Beets moves, deletions, or database rebuilds are not automatically reconciled: preserve the Beets database and do not reuse its IDs for unrelated media. Changing an item's album assignment outside Accession also requires operator reconciliation.
+
+The master library stays under `data/library`. This feature does not filter a player's library or generate per-user symlinks, filesystem exports, playlists, or metadata tags. Player authorization remains a separate integration.
+
 ## Configuration and health
 
 The first run creates configuration under `data/config`. Provider plugins may add their own files there during `initialize()`.
@@ -230,4 +263,4 @@ Logs go to stdout and `data/state/logs/`. Source URLs and media titles may appea
 
 ## Scope and verification
 
-This is a single-node application with one worker. It has no accounts, distributed storage, task broker, backup scheduler, or concurrent-writer coordination. Automated tests use fake tools and providers; real source plugins and container behavior still require operator smoke tests with real credentials, configuration, and network access.
+This is a single-node application with one worker. It has optional OIDC identities and personal collection membership, but no distributed storage, task broker, backup scheduler, or concurrent-writer coordination. Automated tests use fake tools and providers; real source plugins and container behavior still require operator smoke tests with real credentials, configuration, and network access.

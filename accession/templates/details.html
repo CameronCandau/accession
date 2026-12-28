@@ -21,6 +21,7 @@
       <h1>Job details</h1>
       <dl>
         <dt>ID</dt><dd><code>{{ job.id }}</code></dd>
+        {% if job.user_id %}<dt>Requested by</dt><dd><code>{{ job.user_id }}</code></dd>{% endif %}
         <dt>Source</dt><dd>{{ job.source_label or job.kind }} · <code>{{ job.source_name }}</code></dd>
         <dt>Status</dt><dd>{{ job.status }} · {{ job.message }}</dd>
         <dt>Attempts</dt><dd>{{ job.attempts }}</dd>
@@ -45,7 +46,10 @@
       <h2>Imported outputs</h2>
       <ul>
         {% for output in outputs %}
-        <li><strong>{{ output.artist }} — {{ output.title }}</strong><br><code>{{ output.path }}</code></li>
+        <li><strong>{{ output.artist }} — {{ output.title }}</strong><br><code>{{ output.path }}</code>
+        {% if output.entry_id and job.user_id %}
+        <form method="post" action="/api/collection/{{ output.entry_id }}"><button type="submit">Add to my collection</button></form>
+        {% endif %}</li>
         {% endfor %}
       </ul>
       {% endif %}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My collection · Accession</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+      body { max-width: 58rem; margin: 2rem auto; padding: 0 1rem; }
+      li { margin: 1rem 0; }
+      button { font: inherit; }
+      code { overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p><a href="/">← Jobs</a></p>
+      <h1>My collection</h1>
+      <p>Completed imports add albums and standalone tracks here. Removing an entry keeps the shared music files.</p>
+      <ul>
+        {% for entry in entries %}
+        <li>
+          <strong>{{ entry.artist or "Unknown artist" }} — {{ entry.title or "Untitled" }}</strong>
+          <br>{{ entry.kind }} · {{ entry.tracks | length }} track(s) · added {{ entry.added_at }}
+          <br><small>Entry <code>{{ entry.id }}</code></small>
+          <form method="post" action="/api/collection/{{ entry.id }}/remove">
+            <button type="submit">Remove from my collection</button>
+          </form>
+        </li>
+        {% else %}
+        <li>Your collection is empty.</li>
+        {% endfor %}
+      </ul>
+    </main>
+  </body>
+</html>

@@ -27,7 +27,7 @@
         <form method="post" action="/api/jobs/{{ job.id }}/retry"><button type="submit">Resume</button></form>
         <form method="post" action="/api/jobs/{{ job.id }}/restart"><button type="submit">Start over</button></form>
         {% endif %}
-        {% if job.status in ["complete", "failed", "rejected", "needs_review", "cancelled", "interrupted"] %}
+        {% if (can_purge is not defined or can_purge) and job.status in ["complete", "failed", "rejected", "needs_review", "cancelled", "interrupted"] %}
         <form method="post" action="/api/jobs/{{ job.id }}/purge" onsubmit="return confirm('Permanently purge this job, its logs, retained source media, and every library item imported by it?')"><button class="danger" type="submit">Purge</button></form>
         {% endif %}
       </div></td>

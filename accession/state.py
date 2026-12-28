@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
@@ -108,6 +109,12 @@ class Config:
     max_expanded_bytes: int = int(os.getenv("ACCESSION_MAX_EXPANDED_BYTES", str(10 * 1024**3)))
     max_archive_files: int = int(os.getenv("ACCESSION_MAX_ARCHIVE_FILES", "5000"))
     log_retention_days: int = int(os.getenv("ACCESSION_LOG_RETENTION_DAYS", "30"))
+
+    oidc_issuer: str = os.getenv("ACCESSION_OIDC_ISSUER", "")
+    oidc_client_id: str = os.getenv("ACCESSION_OIDC_CLIENT_ID", "")
+    oidc_client_secret: str = dataclass_field(default=os.getenv("ACCESSION_OIDC_CLIENT_SECRET", ""), repr=False)
+    session_secret: str = dataclass_field(default=os.getenv("ACCESSION_SESSION_SECRET", ""), repr=False)
+    public_url: str = os.getenv("ACCESSION_PUBLIC_URL", "")
 
     @property
     def state_dir(self) -> Path:
@@ -226,6 +233,7 @@ class Store:
     def connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.config.database, timeout=30)
         connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys=ON")
         try:
             with connection:
                 yield connection
@@ -330,6 +338,30 @@ class Store:
                 )
                 connection.execute("DROP TABLE job_outputs")
                 connection.execute("ALTER TABLE job_outputs_new RENAME TO job_outputs")
+            if "beets_album_id" not in output_columns:
+                connection.execute("ALTER TABLE job_outputs ADD COLUMN beets_album_id INTEGER")
+            for statement in (
+                "CREATE TABLE IF NOT EXISTS users ("
+                "id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL, created_at TEXT NOT NULL, "
+                "UNIQUE (issuer, subject))",
+                "CREATE TABLE IF NOT EXISTS library_entries ("
+                "id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('album', 'track')), "
+                "beets_id INTEGER NOT NULL, title TEXT, artist TEXT, created_at TEXT NOT NULL, "
+                "UNIQUE (kind, beets_id))",
+                "CREATE TABLE IF NOT EXISTS library_tracks ("
+                "beets_item_id INTEGER PRIMARY KEY, entry_id TEXT NOT NULL REFERENCES library_entries(id), "
+                "path TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS job_entries ("
+                "job_id TEXT NOT NULL REFERENCES jobs(id), entry_id TEXT NOT NULL REFERENCES library_entries(id), "
+                "PRIMARY KEY (job_id, entry_id))",
+                "CREATE TABLE IF NOT EXISTS collection_entries ("
+                "user_id TEXT NOT NULL REFERENCES users(id), entry_id TEXT NOT NULL REFERENCES library_entries(id), "
+                "created_at TEXT NOT NULL, PRIMARY KEY (user_id, entry_id))",
+            ):
+                connection.execute(statement)
+            if "user_id" not in columns:
+                connection.execute("ALTER TABLE jobs ADD COLUMN user_id TEXT REFERENCES users(id)")
+            connection.execute("CREATE INDEX IF NOT EXISTS jobs_user_id ON jobs(user_id, created_at)")
             connection.execute("DROP TABLE IF EXISTS job_selections")
             connection.execute("DROP TABLE IF EXISTS job_assets")
             connection.execute(
@@ -367,6 +399,81 @@ class Store:
                     (job["id"], job["attempts"], job["status"], now()),
                 )
 
+    def oidc_user(self, issuer: str, subject: str) -> dict[str, object]:
+        if not issuer or not subject:
+            raise ValueError("OIDC issuer and subject are required")
+        with self.connect() as connection:
+            connection.execute(
+                "INSERT INTO users VALUES (?, ?, ?, ?) ON CONFLICT(issuer, subject) DO NOTHING",
+                (uuid.uuid4().hex, issuer, subject, now()),
+            )
+            row = connection.execute(
+                "SELECT * FROM users WHERE issuer = ? AND subject = ?", (issuer, subject)
+            ).fetchone()
+        return dict(row)
+
+    def user(self, user_id: str) -> dict[str, object]:
+        with self.connect() as connection:
+            row = connection.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row is None:
+            raise KeyError(user_id)
+        return dict(row)
+
+    def _publish_entries(self, connection: sqlite3.Connection, job_id: str, user_id: str) -> None:
+        for output in connection.execute("SELECT * FROM job_outputs WHERE job_id = ?", (job_id,)).fetchall():
+            album_id = output["beets_album_id"]
+            kind = "album" if album_id else "track"
+            beets_id = album_id or output["beets_item_id"]
+            connection.execute(
+                "INSERT INTO library_entries VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(kind, beets_id) DO UPDATE SET title = excluded.title, artist = excluded.artist",
+                (uuid.uuid4().hex, kind, beets_id,
+                 output["album"] if album_id else output["title"],
+                 (output["albumartist"] or output["artist"]) if album_id else output["artist"], now()),
+            )
+            entry_id = connection.execute(
+                "SELECT id FROM library_entries WHERE kind = ? AND beets_id = ?", (kind, beets_id)
+            ).fetchone()["id"]
+            connection.execute(
+                "INSERT INTO library_tracks VALUES (?, ?, ?) ON CONFLICT(beets_item_id) "
+                "DO UPDATE SET entry_id = excluded.entry_id, path = excluded.path",
+                (output["beets_item_id"], entry_id, output["path"]),
+            )
+            connection.execute("INSERT OR IGNORE INTO job_entries VALUES (?, ?)", (job_id, entry_id))
+            connection.execute(
+                "INSERT OR IGNORE INTO collection_entries VALUES (?, ?, ?)", (user_id, entry_id, now())
+            )
+
+    def collection(self, user_id: str) -> list[dict[str, object]]:
+        with self.connect() as connection:
+            entries = connection.execute(
+                "SELECT library_entries.*, collection_entries.created_at AS added_at FROM collection_entries "
+                "JOIN library_entries ON library_entries.id = collection_entries.entry_id "
+                "WHERE user_id = ? ORDER BY added_at DESC, library_entries.id", (user_id,)
+            ).fetchall()
+            tracks = connection.execute(
+                "SELECT library_tracks.* FROM library_tracks JOIN collection_entries USING (entry_id) "
+                "WHERE user_id = ? ORDER BY path", (user_id,)
+            ).fetchall()
+        by_entry: dict[str, list[dict[str, object]]] = {}
+        for track in tracks:
+            by_entry.setdefault(track["entry_id"], []).append(dict(track))
+        return [{**dict(entry), "tracks": by_entry.get(entry["id"], [])} for entry in entries]
+
+    def add_to_collection(self, user_id: str, entry_id: str) -> None:
+        with self.connect() as connection:
+            if connection.execute("SELECT 1 FROM library_entries WHERE id = ?", (entry_id,)).fetchone() is None:
+                raise KeyError(entry_id)
+            connection.execute(
+                "INSERT OR IGNORE INTO collection_entries VALUES (?, ?, ?)", (user_id, entry_id, now())
+            )
+
+    def remove_from_collection(self, user_id: str, entry_id: str) -> None:
+        with self.connect() as connection:
+            connection.execute(
+                "DELETE FROM collection_entries WHERE user_id = ? AND entry_id = ?", (user_id, entry_id)
+            )
+
     def add_event(
         self,
         job_id: str,
@@ -403,6 +510,7 @@ class Store:
         source_name: str | None = None,
         manual: bool = False,
         source_plan: dict[str, object] | None = None,
+        user_id: str | None = None,
     ) -> dict[str, object]:
         job_id = job_id or uuid.uuid4().hex
         timestamp = now()
@@ -410,7 +518,7 @@ class Store:
             connection.execute(
                 "INSERT INTO jobs "
                 "(id, kind, input, status, message, attempts, created_at, updated_at, source_name, manual, "
-                "source_plan) VALUES (?, ?, ?, 'queued', 'Queued', 0, ?, ?, ?, ?, ?)",
+                "source_plan, user_id) VALUES (?, ?, ?, 'queued', 'Queued', 0, ?, ?, ?, ?, ?, ?)",
                 (
                     job_id,
                     kind,
@@ -420,6 +528,7 @@ class Store:
                     source_name or value,
                     int(manual),
                     json.dumps(source_plan, ensure_ascii=False) if source_plan is not None else None,
+                    user_id,
                 ),
             )
         job = self.get(job_id)
@@ -449,7 +558,7 @@ class Store:
             raise KeyError(job_id)
         return dict(row)
 
-    def list(self, limit: int = 50) -> list[dict[str, object]]:
+    def list(self, limit: int = 50, user_id: str | None = None) -> list[dict[str, object]]:
         with self.connect() as connection:
             rows = connection.execute(
                 "SELECT jobs.*, CASE WHEN job_matches.match_kind = 'recording' THEN job_matches.match_id END "
@@ -458,8 +567,8 @@ class Store:
                 "(SELECT COUNT(*) FROM job_outputs WHERE job_outputs.job_id = jobs.id) AS output_count FROM jobs "
                 "LEFT JOIN job_matches ON job_matches.job_id = jobs.id "
                 "LEFT JOIN job_actions ON job_actions.job_id = jobs.id "
-                "ORDER BY created_at DESC LIMIT ?",
-                (max(1, min(limit, 200)),),
+                "WHERE (? IS NULL OR jobs.user_id = ?) ORDER BY created_at DESC LIMIT ?",
+                (user_id, user_id, max(1, min(limit, 200))),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -664,6 +773,10 @@ class Store:
                 "UPDATE jobs SET status = 'complete', message = ?, updated_at = ? WHERE id = ? AND status = 'running'",
                 (message, now(), job_id),
             )
+            if result.rowcount:
+                job = connection.execute("SELECT user_id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+                if job["user_id"] is not None:
+                    self._publish_entries(connection, job_id, job["user_id"])
         completed = bool(result.rowcount)
         if completed:
             job = self.get(job_id)
@@ -726,15 +839,19 @@ class Store:
                     value.get("mb_albumid"),
                     value.get("format"),
                     now(),
+                    value.get("beets_album_id"),
                 )
             )
         with self.connect() as connection:
             connection.executemany(
-                "INSERT INTO job_outputs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "INSERT INTO job_outputs "
+                "(job_id, beets_item_id, path, title, artist, album, albumartist, mb_trackid, mb_albumid, "
+                "media_format, created_at, beets_album_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(job_id, beets_item_id) DO UPDATE SET path = excluded.path, "
                 "title = excluded.title, artist = excluded.artist, album = excluded.album, "
                 "albumartist = excluded.albumartist, mb_trackid = excluded.mb_trackid, "
-                "mb_albumid = excluded.mb_albumid, media_format = excluded.media_format",
+                "mb_albumid = excluded.mb_albumid, media_format = excluded.media_format, "
+                "beets_album_id = excluded.beets_album_id",
                 records,
             )
 
@@ -749,7 +866,9 @@ class Store:
         placeholders = ", ".join("?" for _ in job_ids)
         with self.connect() as connection:
             rows = connection.execute(
-                f"SELECT * FROM job_outputs WHERE job_id IN ({placeholders}) ORDER BY job_id, album, path",
+                f"SELECT job_outputs.*, library_tracks.entry_id FROM job_outputs "
+                f"LEFT JOIN library_tracks USING (beets_item_id) WHERE job_id IN ({placeholders}) "
+                "ORDER BY job_id, album, path",
                 job_ids,
             ).fetchall()
         for row in rows:
@@ -783,7 +902,18 @@ class Store:
             "warnings": warnings,
         }
 
+    def ensure_purgeable(self, job_id: str) -> None:
+        with self.connect() as connection:
+            published = connection.execute(
+                "SELECT 1 FROM job_entries WHERE job_id = ? UNION ALL "
+                "SELECT 1 FROM job_outputs JOIN library_tracks USING (beets_item_id) WHERE job_id = ? LIMIT 1",
+                (job_id, job_id),
+            ).fetchone()
+        if published:
+            raise ValueError("job resolves to collection media; remove collection membership instead of purging")
+
     def purge(self, job_id: str) -> None:
+        self.ensure_purgeable(job_id)
         job = self.get(job_id)
         if job["status"] not in TERMINAL_STATUSES:
             raise ValueError("only stopped jobs can be purged")

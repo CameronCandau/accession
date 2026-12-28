@@ -583,6 +583,7 @@ class Worker:
         manifest = self.config.output_events_dir / f"{job_id}-{attempt}.jsonl"
         if not manifest.is_file():
             return
+        self.store.ensure_purgeable(job_id)
         result = subprocess.run(
             [sys.executable, "-m", "accession.beets_bridge", "rollback", str(manifest)],
             capture_output=True,
@@ -621,6 +622,7 @@ class Worker:
             )
 
     def purge(self, job_id: str) -> None:
+        self.store.ensure_purgeable(job_id)
         job = self.store.get(job_id)
         if job["status"] not in TERMINAL_STATUSES:
             raise ValueError("only stopped jobs can be purged")

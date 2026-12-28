@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from .auth import configure_auth
 from .core import (
     MAX_COVER_BYTES,
     Worker,
@@ -176,14 +177,15 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
             worker.stop()
 
     app = FastAPI(title="accession", version="0.1.1", lifespan=lifespan)
+    configure_auth(app, config, store)
     app.state.config = config
     app.state.store = store
     app.state.worker = worker
     app.state.registry = registry
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
-    def jobs_for_view() -> list[dict[str, object]]:
-        jobs = store.list()
+    def jobs_for_view(request: Request) -> list[dict[str, object]]:
+        jobs = store.list(user_id=request.state.user_id)
         outputs_by_job = store.outputs_by_job([str(job["id"]) for job in jobs if job["output_count"]])
         for job in jobs:
             job["source_label"] = registry.source_label(str(job["kind"]))
@@ -251,7 +253,8 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
             request,
             "index.html",
             {
-                "jobs": jobs_for_view(),
+                "jobs": jobs_for_view(request),
+                "can_purge": not bool(config.oidc_issuer),
                 "auth": registry.auth_statuses(config),
                 "url_providers": [
                     {"id": provider.id, "label": provider.label} for provider in registry.url_providers()
@@ -264,7 +267,7 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
         return templates.TemplateResponse(
             request,
             "jobs.html",
-            {"jobs": jobs_for_view()},
+            {"jobs": jobs_for_view(request), "can_purge": not bool(config.oidc_issuer)},
         )
 
     @app.get("/jobs/{job_id}/review", response_class=HTMLResponse)
@@ -430,8 +433,8 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
         )
 
     @app.get("/api/jobs")
-    def list_jobs(limit: int = 50) -> dict[str, object]:
-        return {"jobs": store.list(limit)}
+    def list_jobs(request: Request, limit: int = 50) -> dict[str, object]:
+        return {"jobs": store.list(limit, user_id=request.state.user_id)}
 
     @app.get("/api/jobs/{job_id}")
     def get_job(job_id: str) -> dict[str, object]:
@@ -451,17 +454,17 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
 
     @app.post("/api/jobs/url")
     def submit_url(
-        url: str = Form(...), review: bool = Form(False), manual: bool = Form(False)
+        request: Request, url: str = Form(...), review: bool = Form(False), manual: bool = Form(False)
     ) -> RedirectResponse:
         try:
             kind = registry.classify_url(url)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
-        store.create(kind, url.strip(), manual=review or manual)
+        store.create(kind, url.strip(), manual=review or manual, user_id=request.state.user_id)
         return RedirectResponse("/", status_code=303)
 
     @app.post("/api/jobs/archive")
-    async def submit_archive(archive: UploadFile, review: bool = Form(False)) -> RedirectResponse:
+    async def submit_archive(request: Request, archive: UploadFile, review: bool = Form(False)) -> RedirectResponse:
         filename = Path(archive.filename or "").name
         if Path(filename).suffix.lower() != ".zip":
             raise HTTPException(400, "a ZIP archive is required")
@@ -475,7 +478,10 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
                     if written > config.max_archive_bytes:
                         raise HTTPException(413, "archive exceeds maximum upload size")
                     output.write(chunk)
-            store.create("archive", str(destination), job_id=job_id, source_name=filename, manual=review)
+            store.create(
+                "archive", str(destination), job_id=job_id, source_name=filename, manual=review,
+                user_id=request.state.user_id,
+            )
         except Exception:
             destination.unlink(missing_ok=True)
             raise
@@ -513,6 +519,8 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
 
     @app.post("/api/jobs/{job_id}/purge")
     def purge(job_id: str) -> RedirectResponse:
+        if config.oidc_issuer:
+            raise HTTPException(403, "media deletion is an operator action; remove collection membership instead")
         try:
             worker.purge(job_id)
         except KeyError as error:
@@ -599,5 +607,33 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
         except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
             raise HTTPException(409, str(error)) from error
         return RedirectResponse("/", status_code=303)
+
+    def collection_user(request: Request) -> str:
+        if request.state.user_id is None:
+            raise HTTPException(403, "collections require OIDC sign-in")
+        return request.state.user_id
+
+    @app.get("/collection", response_class=HTMLResponse)
+    def collection_page(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "collection.html", {"entries": store.collection(collection_user(request))}
+        )
+
+    @app.get("/api/collection")
+    def collection(request: Request) -> dict[str, object]:
+        return {"entries": store.collection(collection_user(request))}
+
+    @app.post("/api/collection/{entry_id}")
+    def add_collection_entry(request: Request, entry_id: str) -> RedirectResponse:
+        try:
+            store.add_to_collection(collection_user(request), entry_id)
+        except KeyError as error:
+            raise HTTPException(404, "library entry not found") from error
+        return RedirectResponse("/collection", status_code=303)
+
+    @app.post("/api/collection/{entry_id}/remove")
+    def remove_collection_entry(request: Request, entry_id: str) -> RedirectResponse:
+        store.remove_from_collection(collection_user(request), entry_id)
+        return RedirectResponse("/collection", status_code=303)
 
     return app

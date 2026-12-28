@@ -38,6 +38,7 @@ class AccessionPlugin(BeetsPlugin):
         item.store()
         record = {
             "beets_item_id": item.id,
+            "beets_album_id": item.album_id,
             "path": os.fsdecode(item.path),
             "title": item.title,
             "artist": item.artist,

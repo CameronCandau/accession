@@ -10,8 +10,11 @@ readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
 dependencies = [
+  "authlib>=1.10,<2",
   "beets==2.14.1",
   "fastapi>=0.116,<1",
+  "httpx>=0.28,<1",
+  "itsdangerous>=2.2,<3",
   "jinja2>=3.1,<4",
   "python-multipart>=0.0.20,<1",
   "uvicorn>=0.35,<1",
@@ -22,7 +25,6 @@ accession = "accession.__main__:main"
 
 [dependency-groups]
 dev = [
-  "httpx>=0.28,<1",
   "pytest>=8.4,<9",
   "ruff>=0.15,<1",
 ]

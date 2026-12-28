@@ -234,6 +234,7 @@ def test_imported_item_metadata_is_written_before_manifest(tmp_path: Path, monke
     stores: list[bool] = []
     item = SimpleNamespace(
         id=1,
+        album_id=None,
         path=os.fsencode(tmp_path / "song.opus"),
         title="Title",
         artist="Artist",

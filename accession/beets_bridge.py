@@ -138,6 +138,7 @@ def duplicates(root: Path) -> int:
                 {
                     "source_path": str(path.relative_to(root)),
                     "beets_item_id": existing.id,
+                    "beets_album_id": existing.album_id,
                     "path": str(existing.filepath),
                     "title": existing.title,
                     "artist": existing.artist,

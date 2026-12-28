@@ -200,6 +200,10 @@
 <body>
   <main>
     <h1>Accession</h1>
+    {% if request and request.state.user_id %}
+    <nav><a href="/collection">My collection</a></nav>
+    <form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
+    {% endif %}
     {% for status in auth if not status.authenticated %}
     <article class="warning">
       {{ status.message or (status.label ~ " is not authenticated.") }}
