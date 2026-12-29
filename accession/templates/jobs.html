@@ -10,8 +10,10 @@
       <td>
         {% if job.item_summary %}<strong>{{ job.item_summary }}</strong><br><small>{{ job.item_detail }}</small>
         {% else %}<strong>{{ job.source_label or job.kind }}{% if job.manual %} · review requested{% endif %}</strong>{% endif %}
-        <br><span class="job-id">{{ job.source_label or job.kind }}{% if job.manual %} · review requested{% endif %} · Job <code>{{ job.id }}</code></span>
-        <br><code class="job-source">{{ job.source_name }}</code>
+        <details class="source-details"><summary>Source details</summary>
+          <span class="job-id">{{ job.source_label or job.kind }}{% if job.manual %} · review requested{% endif %} · Job <code>{{ job.id }}</code></span>
+          <code class="job-source">{{ job.source_name }}</code>
+        </details>
       </td>
       <td><span class="status {% if attention %}status-attention{% elif failed %}status-failed{% else %}status-{{ job.status }}{% endif %}">{{ job.status | replace("_", " ") }}</span>{% if job.attempts %}<br><small>attempt {{ job.attempts }}</small>{% endif %}</td>
       <td class="message">{{ job.message }}</td>
@@ -37,5 +39,5 @@
 </table>
 </div>
 {% else %}
-<p>No jobs yet.</p>
+<div class="empty-state"><h3>No imports yet.</h3><p>Add a link or upload a ZIP to begin.</p></div>
 {% endif %}

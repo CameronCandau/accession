@@ -1,36 +1,72 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>My collection · Accession</title>
-    <style>
-      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
-      body { max-width: 58rem; margin: 2rem auto; padding: 0 1rem; }
-      li { margin: 1rem 0; }
-      button { font: inherit; }
-      code { overflow-wrap: anywhere; }
-    </style>
-  </head>
-  <body>
-    <main>
-      <p><a href="/">← Jobs</a></p>
-      <h1>My collection</h1>
-      <p>Completed imports add albums and standalone tracks here. Removing an entry keeps the shared music files.</p>
-      <ul>
-        {% for entry in entries %}
-        <li>
-          <strong>{{ entry.artist or "Unknown artist" }} — {{ entry.title or "Untitled" }}</strong>
-          <br>{{ entry.kind }} · {{ entry.tracks | length }} track(s) · added {{ entry.added_at }}
-          <br><small>Entry <code>{{ entry.id }}</code></small>
-          <form method="post" action="/api/collection/{{ entry.id }}/remove">
-            <button type="submit">Remove from my collection</button>
-          </form>
-        </li>
+{% extends "base.html" %}
+{% set active = 'library' if shared else 'collection' %}
+{% block title %}{{ "Shared Library" if shared else "My Collection" }} · Accession{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div>
+  <h1>{{ "Shared Library" if shared else "My Collection" }}</h1>
+  </div>
+  <span class="page-count">{{ entries | length }} item{{ '' if entries | length == 1 else 's' }}</span>
+</header>
+
+{% if removed_entry %}
+<div class="notice undo-notice" role="status"><span>Removed from your collection.</span>
+  <form method="post" action="/api/collection/{{ removed_entry }}"><button class="quiet" type="submit">Undo</button></form>
+</div>
+{% endif %}
+{% if entries %}
+<div class="catalog-toolbar">
+  <label class="search-field" for="library-search"><span aria-hidden="true">⌕</span><span class="sr-only">Search artists or titles</span>
+    <input id="library-search" type="search" placeholder="Search artists or titles…" autocomplete="off">
+  </label>
+  <span id="library-count" class="muted" role="status" aria-live="polite">{{ entries | length }} items</span>
+</div>
+<ul class="catalog-grid" aria-label="{{ 'Shared Library' if shared else 'My Collection' }}">
+  {% for entry in entries %}
+  {% set artist = entry.artist or "Unknown artist" %}
+  {% set title = entry.title or "Untitled" %}
+  {% set tracks = entry.track_count if shared else (entry.tracks | length) %}
+  <li class="catalog-card" data-search="{{ artist }} {{ title }}">
+    <a class="record-art" href="/library/{{ entry.id }}" aria-label="Open {{ title }}">
+      {% if entry.has_cover %}<img src="/library/{{ entry.id }}/cover" alt="{{ title }} cover" loading="lazy">{% else %}<span class="muted">No cover</span>{% endif %}
+    </a>
+    <div class="card-copy">
+      <div class="card-meta"><span class="kind-label">{{ entry.kind }}</span><span>{{ tracks }} track{{ '' if tracks == 1 else 's' }}</span></div>
+      <h2><a href="/library/{{ entry.id }}">{{ title }}</a></h2>
+      <div class="card-bottom">
+        <p class="card-artist">{{ artist }}</p>
+        {% if shared and entry.in_collection %}
+        <span class="collection-icon saved" role="img" aria-label="In your collection" title="Already added">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10"/></svg>
+        </span>
+        {% elif shared %}
+        <form method="post" action="/api/collection/{{ entry.id }}">
+          <input type="hidden" name="return_to" value="/library">
+          <button class="collection-icon" type="submit" aria-label="Add to my collection" title="Add to collection">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </form>
         {% else %}
-        <li>Your collection is empty.</li>
-        {% endfor %}
-      </ul>
-    </main>
-  </body>
-</html>
+        <form method="post" action="/api/collection/{{ entry.id }}/remove">
+          <button class="collection-icon" type="submit" aria-label="Remove from my collection" title="Remove from collection">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>
+          </button>
+        </form>
+        {% endif %}
+      </div>
+      {% if entry.missing_tracks %}<p class="availability">{{ entry.missing_tracks }} unavailable track{{ '' if entry.missing_tracks == 1 else 's' }}</p>{% endif %}
+      {% if not shared %}<p class="saved-date">Added {{ entry.added_at[:10] }}</p>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+<div id="library-no-results" class="empty-state" hidden><h2>No matches</h2><p>Try another artist or title.</p></div>
+{% else %}
+<div class="empty-state"><span class="empty-record" aria-hidden="true">◉</span>
+  <h2>{{ "No imported music yet." if shared else "Your collection is empty." }}</h2>
+  <p>{{ "Add your first album to start the shared library." if shared else "Find something in the shared library, or bring in music of your own." }}</p>
+  <a class="button primary" href="{{ '/#new-import' if shared else '/library' }}">{{ "Import music" if shared else "Explore Shared Library" }} <span aria-hidden="true">↗</span></a>
+</div>
+{% endif %}
+{% if not shared and entries %}<p class="page-note">Removing an item from your collection keeps the shared music files.</p>{% endif %}
+{% endblock %}

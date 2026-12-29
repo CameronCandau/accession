@@ -27,6 +27,7 @@ from accession.core import (
     BEETS_ALBUM_CONFIG,
     BEETS_EMBEDDED_CONFIG,
     Config,
+    NeedsReviewError,
     RejectedError,
     Store,
     ToolError,
@@ -1606,3 +1607,58 @@ def test_validate_media_enforces_staged_size_and_count_limits(tmp_path: Path) ->
     (root2 / "song.flac").write_bytes(b"four")
     with pytest.raises(RejectedError, match="exceeds size limit"):
         validate_media(small, root2)
+
+
+@pytest.mark.parametrize(("error", "expected"), [
+    (NeedsReviewError("Review required"), "needs_review"),
+    (RejectedError("Rejected input"), "rejected"),
+    (RuntimeError("Import failed"), "failed"),
+])
+@pytest.mark.parametrize("protected_manifest", [False, True])
+def test_mixed_import_failure_preserves_shared_media_and_recovers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, expected: str, protected_manifest: bool
+) -> None:
+    cfg = config(tmp_path, **fake_tools(tmp_path, beet_fallback_only=True))
+    store = Store(cfg)
+    store.initialize()
+    user = str(store.oidc_user("https://auth.test", "alice")["id"])
+    shared = {"beets_item_id": 1, "path": str(cfg.library_dir / "existing.flac"), "title": "Existing"}
+    Path(shared["path"]).write_bytes(b"shared")
+    first = str(store.create("archive", "first.zip", user_id=user)["id"])
+    assert store.claim_next(first)
+    store.record_reused(first, [shared])
+    assert store.complete(first, "Imported")
+    job_id = str(store.create("example", "https://example.test/album", user_id=user)["id"])
+    claimed = store.claim_next(job_id)
+    assert claimed
+    new = {"beets_item_id": 2, "path": str(cfg.library_dir / "new.flac"), "title": "New"}
+    worker = Worker(cfg, store, registry_with(FakeProvider()))
+    monkeypatch.setattr("accession.core.validate_media", lambda *_args: None)
+    monkeypatch.setattr(worker, "run_tool", lambda *_args: None)
+
+    def fail_import(*_args):
+        store.record_reused(job_id, [shared])
+        Path(new["path"]).write_bytes(b"new")
+        manifest = cfg.output_events_dir / f"{job_id}-1.jsonl"
+        records = [new, shared] if protected_manifest else [new]
+        manifest.write_text("".join(json.dumps(record) + "\n" for record in records))
+        store.record_outputs(job_id, manifest)
+        raise error
+
+    def rollback_command(command, **_kwargs):
+        assert not protected_manifest
+        assert json.loads(Path(command[-1]).read_text())["beets_item_id"] == 2
+        Path(new["path"]).unlink()
+        return SimpleNamespace(
+            returncode=0, stdout=json.dumps({"removed": [2], "absent": [], "conflicts": []}), stderr="",
+        )
+
+    monkeypatch.setattr(worker, "_run_beets", fail_import)
+    monkeypatch.setattr("accession.core.subprocess.run", rollback_command)
+    worker.process(claimed)
+    assert store.get(job_id)["status"] == ("failed" if protected_manifest else expected)
+    assert Path(shared["path"]).read_bytes() == b"shared"
+    assert Path(new["path"]).exists() == protected_manifest
+    assert len(store.collection(user)) == 1
+    assert [record["beets_item_id"] for record in store.outputs(job_id)] == ([1, 2] if protected_manifest else [1])
+    assert (cfg.rejected_dir / f"{job_id}-1").is_dir()

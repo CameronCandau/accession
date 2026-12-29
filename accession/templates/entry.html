@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% set active = 'library' %}
+{% block title %}{{ entry.title }} · Accession{% endblock %}
+{% block content %}
+<p class="breadcrumbs"><a href="/library">Shared Library</a><span>/</span>{{ entry.title }}</p>
+<header class="album-heading">
+  {% if entry.has_cover %}<img class="album-cover" src="/library/{{ entry.id }}/cover" alt="{{ entry.title }} cover">{% endif %}
+  <div><h1>{{ entry.title or "Untitled" }}</h1><p class="muted">{{ entry.artist or "Unknown artist" }} · {{ entry.tracks | length }} tracks</p>
+    {% if entry.in_collection %}<span class="collection-state">✓ In your collection</span>
+    {% else %}<form method="post" action="/api/collection/{{ entry.id }}"><input type="hidden" name="return_to" value="/library/{{ entry.id }}"><button type="submit">Add to my collection</button></form>{% endif %}
+  </div>
+</header>
+{% if entry.missing_tracks %}<p class="availability" role="status">{{ entry.missing_tracks }} unavailable track{{ '' if entry.missing_tracks == 1 else 's' }}</p>{% endif %}
+<section class="detail-section"><h2>Tracks</h2><ol class="track-outputs panel">{% for track in entry.tracks %}<li>{{ track.title or "Untitled" }}</li>{% endfor %}</ol></section>
+<section class="detail-section"><h2>Import history</h2>
+<ul class="timeline panel">{% for job in entry.history %}<li><time>{{ job.created_at }}</time> · {{ job.status | replace('_', ' ') }}{% if job.job_id %} · <a href="/jobs/{{ job.job_id }}">View your job</a>{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endblock %}

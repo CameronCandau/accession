@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -11,6 +12,7 @@ from uuid import uuid4
 import uvicorn
 
 from .core import Worker, install_cover, review_audio, review_root, stage_local_input
+from .library import export_collections, reconcile_library
 from .log import configure_logging
 from .plugins import ProviderRegistry, load_registry
 from .state import Config, Store, normalize_manual_metadata
@@ -131,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     one_shot.add_argument("--genre")
     one_shot.add_argument("--track")
     one_shot.add_argument("--cover", type=Path)
+    commands.add_parser("reconcile-library", help="refresh known catalog paths and metadata from Beets")
+    commands.add_parser("export-collections", help="refresh per-user symlink snapshots under data/collections")
     diagnosis = commands.add_parser("diagnose", help="show a structured diagnosis for a job")
     diagnosis.add_argument("job_id")
     args = parser.parse_args(argv)
@@ -140,6 +144,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     configure_logging(stream=sys.stderr)
+    if args.command in {"reconcile-library", "export-collections"}:
+        store = Store(Config())
+        store.initialize()
+        try:
+            result = reconcile_library(store) if args.command == "reconcile-library" else export_collections(store)
+            print(json.dumps(result, ensure_ascii=False))
+        except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
+            print(json.dumps({"status": "failed", "message": str(error)}), file=sys.stderr)
+            return 1
+        return 0
     if args.command == "diagnose":
         config = Config()
         store = Store(config)

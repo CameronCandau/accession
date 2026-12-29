@@ -1,66 +1,63 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Job details · Accession</title>
-    <style>
-      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
-      body { max-width: 64rem; margin: 2rem auto; padding: 0 1rem; }
-      article { border: 1px solid #8888; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
-      dl { display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1rem; }
-      dt { font-weight: bold; }
-      dd { margin: 0; overflow-wrap: anywhere; }
-      pre { max-height: 32rem; overflow: auto; padding: 1rem; background: #8881; white-space: pre-wrap; }
-      code { overflow-wrap: anywhere; }
-    </style>
-  </head>
-  <body>
-    <main>
-      <p><a href="/">← Jobs</a></p>
-      <h1>Job details</h1>
-      <dl>
-        <dt>ID</dt><dd><code>{{ job.id }}</code></dd>
-        {% if job.user_id %}<dt>Requested by</dt><dd><code>{{ job.user_id }}</code></dd>{% endif %}
-        <dt>Source</dt><dd>{{ job.source_label or job.kind }} · <code>{{ job.source_name }}</code></dd>
-        <dt>Status</dt><dd>{{ job.status }} · {{ job.message }}</dd>
-        <dt>Attempts</dt><dd>{{ job.attempts }}</dd>
-        <dt>Resolved outputs</dt><dd>{{ outputs | length }}</dd>
-        <dt>Created</dt><dd>{{ job.created_at }}</dd>
-        <dt>Updated</dt><dd>{{ job.updated_at }}</dd>
-      </dl>
+{% extends "base.html" %}
+{% set active = 'imports' %}
+{% block title %}Import details · Accession{% endblock %}
+{% block content %}
+<p class="breadcrumbs"><a href="/">Imports</a><span aria-hidden="true">/</span> Details</p>
+{% if cover_name and not entries %}<img class="album-cover" src="/jobs/{{ job.id }}/cover" alt="Current cover artwork">{% endif %}
+<header class="page-heading">
+  <div><p class="eyebrow">{{ job.source_label or job.kind }} · attempt {{ job.attempts }}</p>
+  <h1>{{ entries[0].title if entries | length == 1 else "Import details" }}</h1><p class="lede">{{ job.message }}</p></div>
+  <span class="status status-{{ 'attention' if job.status == 'needs_review' else job.status }}">{{ job.status | replace('_', ' ') }}</span>
+</header>
 
-      {% for warning in warnings %}<article><strong>{{ warning.code | replace("_", " ") }}:</strong> {{ warning.message }}</article>{% endfor %}
+{% for warning in warnings %}<article class="notice warning"><strong>{{ warning.code | replace("_", " ") }}</strong><p>{{ warning.message }}</p></article>{% endfor %}
 
-      {% if events %}
-      <h2>Timeline</h2>
-      <ol>{% for event in events %}<li><strong>{{ event.event | replace("_", " ") }}</strong>{% if event.reason_code %} · {{ event.reason_code | replace("_", " ") }}{% endif %} <small>{{ event.created_at }}</small></li>{% endfor %}</ol>
-      {% endif %}
+{% if entries %}
+<section aria-labelledby="collection-title"><div class="section-heading"><h2 id="collection-title">In the library</h2></div>
+  {% for entry in entries %}
+  <article class="panel entry-summary">
+    {% if entry.has_cover %}<a href="/library/{{ entry.id }}"><img class="entry-cover" src="/library/{{ entry.id }}/cover" alt="{{ entry.title }} cover"></a>{% endif %}
+    <div><span class="kind-label">{{ entry.kind }}</span><h3><a href="/library/{{ entry.id }}">{{ entry.artist or "Unknown artist" }} — {{ entry.title or "Untitled" }}</a></h3></div>
+    {% if entry.in_collection %}<div><span class="collection-state">✓ In your collection</span><a class="subtle-link" href="/collection">Manage collection</a></div>
+    {% else %}<form method="post" action="/api/collection/{{ entry.id }}"><button type="submit">Add to my collection</button></form>{% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
 
-      {% if retained %}
-      <h2>Retained media</h2>
-      <ul>{% for path in retained %}<li><code>{{ path }}</code></li>{% endfor %}</ul>
-      {% endif %}
+{% if outputs %}
+<section class="detail-section" aria-labelledby="outputs-title">
+  <div class="section-heading"><h2 id="outputs-title">Imported tracks</h2><span>{{ outputs | length }} resolved outputs</span></div>
+  <ol class="track-outputs panel">
+    {% for output in outputs %}<li><strong>{{ output.artist }} — {{ output.title }}</strong><details class="path-details"><summary>File location</summary><code>{{ output.path }}</code></details></li>{% endfor %}
+  </ol>
+</section>
+{% endif %}
 
-      {% if outputs %}
-      <h2>Imported outputs</h2>
-      <ul>
-        {% for output in outputs %}
-        <li><strong>{{ output.artist }} — {{ output.title }}</strong><br><code>{{ output.path }}</code>
-        {% if output.entry_id and job.user_id %}
-        <form method="post" action="/api/collection/{{ output.entry_id }}"><button type="submit">Add to my collection</button></form>
-        {% endif %}</li>
-        {% endfor %}
-      </ul>
-      {% endif %}
+{% if retained %}
+<details class="panel detail-section"><summary>Retained media <span class="muted">{{ retained | length }} files</span></summary><ul class="file-list">{% for path in retained %}<li><code>{{ path }}</code></li>{% endfor %}</ul></details>
+{% endif %}
 
-      <h2>Attempt logs</h2>
-      {% for attempt in attempts %}
-      <article>
-        <h3>Attempt {{ attempt.number }}</h3>
-        {% if attempt.log %}<pre>{{ attempt.log }}</pre>{% else %}<p>No transcript was recorded.</p>{% endif %}
-      </article>
-      {% else %}<p>This job has not started yet.</p>{% endfor %}
-    </main>
-  </body>
-</html>
+<div class="detail-section section-heading"><h2>Import history</h2></div>
+{% if events %}
+<details class="panel"><summary>Activity timeline <span class="muted">{{ events | length }} events</span></summary>
+  <ol class="timeline">{% for event in events %}<li><strong>{{ event.event | replace("_", " ") }}</strong>{% if event.reason_code %}<span>{{ event.reason_code | replace("_", " ") }}</span>{% endif %}<small>{{ event.created_at }}</small></li>{% endfor %}</ol>
+</details>
+{% endif %}
+{% for attempt in attempts | reverse %}
+<details class="panel attempt-log"{% if loop.first and job.status in ['failed', 'rejected', 'interrupted'] %} open{% endif %}>
+  <summary>Attempt {{ attempt.number }} <span class="muted">Log transcript</span></summary>
+  {% if attempt.log %}<pre>{{ attempt.log }}</pre>{% else %}<p class="muted">No transcript was recorded.</p>{% endif %}
+</details>
+{% else %}<p class="muted">This job has not started yet.</p>{% endfor %}
+
+<details class="panel"><summary>Technical details</summary>
+  <dl class="metadata-list">
+    <dt>ID</dt><dd><code>{{ job.id }}</code></dd>
+    {% if job.user_id %}<dt>Requested by</dt><dd><code>{{ job.user_id }}</code></dd>{% endif %}
+    <dt>Source</dt><dd>{{ job.source_label or job.kind }} · <code>{{ job.source_name }}</code></dd>
+    <dt>Status</dt><dd>{{ job.status }}</dd><dt>Attempts</dt><dd>{{ job.attempts }}</dd>
+    <dt>Created</dt><dd>{{ job.created_at }}</dd><dt>Updated</dt><dd>{{ job.updated_at }}</dd>
+  </dl>
+</details>
+{% endblock %}

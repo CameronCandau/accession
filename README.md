@@ -138,6 +138,10 @@ podman pull ghcr.io/cameroncandau/accession:0.1.1
 
 Use the same image name in the `podman run` examples above instead of building locally. `latest` and `MAJOR.MINOR` tags are also published for convenience, but pin an exact version or digest for reproducible deployments. Public images can be pulled without authenticating to GitHub.
 
+Pushes to the dedicated `dev` branch run tests and publish AMD64 development images to GHCR. Every build receives a `dev-<full-commit-SHA>` tag; successful builds from `dev` also update the moving `:dev` tag. A staging instance configured for Podman registry auto-updates can follow `ghcr.io/cameroncandau/accession:dev` without a configuration change for each commit. These builds do not change release tags or create releases. New branch runs cancel older runs of the same branch.
+
+To test another trusted repository branch, manually run **CI and container release** on that branch. It publishes only the commit-specific development tag; only builds of `dev` move `:dev`. The workflow summary reports the image digest for identifying a tested revision or explicitly deploying it. The workflow must exist on the default branch before GitHub exposes its manual-run control. Automatic image updates restart the staging container and can interrupt active imports; use a disposable development library.
+
 ## Local development and execution
 
 Requires Nix with flakes on x86-64 or ARM64 Linux, or Python 3.13 with `uv`:
@@ -156,7 +160,19 @@ uv run python -m accession ingest ./incoming/album.zip
 uv run uvicorn accession.app:create_app --factory --reload  # development reload
 ```
 
-Local data defaults to `./data`. Development checks are:
+For local HTTPS with code reload, the Nix development shell provides:
+
+```sh
+nix develop
+TRUST_STORES=nss mkcert -install  # once: trust the local CA in browser profiles; restart the browser
+accession-dev
+```
+
+Open `https://localhost:8443`. Uvicorn serves HTTPS directly; no proxy, container build, public hostname, or GitHub push is needed. The command creates and renews a localhost certificate, binds only to loopback, and defaults to separate data/configuration under ignored `.dev/`. It never installs a CA into your trust stores automatically. `mkcert -install` normally supports system trust too; the browser-only `TRUST_STORES=nss` form avoids modifying NixOS's managed system CA bundle. Firefox/Chromium browser profiles must already exist, and a browser restart may be needed. The development shell includes the required NSS tools.
+
+Without OIDC settings, the local UI works without sign-in. To test OIDC, register a separate confidential web client with redirect URI `https://localhost:8443/auth/callback`, then privately export `ACCESSION_OIDC_ISSUER`, `ACCESSION_OIDC_CLIENT_ID`, and `ACCESSION_OIDC_CLIENT_SECRET` before running `accession-dev`. The helper sets the local public URL and, unless supplied, generates a persistent session secret in `.dev/session-secret`. Python changes reload the server; templates are read from the checkout. Reloading interrupts active imports, so finish an import before editing code during ingestion tests. Keep `.dev/`, client credentials, and your mkcert CA private; never put the CA private key in an image.
+
+The ordinary CLI commands above still default to `./data`; `accession-dev` defaults to `.dev/data`. Development checks are:
 
 ```sh
 ruff check .
@@ -199,18 +215,28 @@ An internal user ID is linked to the exact issuer and subject, never an email ad
 
 Successful attributed jobs atomically add their resolved albums or standalone tracks to the requester's collection. Reusing an existing track records the new requester's job without copying the file. Albums use Beets album IDs and standalone tracks use Beets item IDs to resolve to stable Accession entry IDs; MusicBrainz IDs and filesystem paths do not determine collection identity. Partial, canceled, and failed jobs do not add membership until successfully completed. Existing anonymous imports enter the catalog when an attributed job successfully reuses them; there is no automatic historical attribution or bulk library import.
 
-`/collection` lists personal membership. A job's details page can add its resolved entries back after removal. The API supports:
+`/library` is a shared catalog of imported albums and standalone tracks. Signed-in users can browse it and add another user's music to their own collection without another download. The catalog exposes music metadata, track counts, and the viewer's membership, without source URLs, uploader identities, filesystem paths, logs, or retained uploads. Job details remain private to their owner. `/collection` lists personal membership. A job's details page can add its resolved entries back after removal. The API supports:
 
 - `GET /api/me`: current internal user ID.
+- `GET /api/library`: shared catalog metadata, track counts, and your membership status.
 - `GET /api/collection`: collection entries and their known track paths.
-- `POST /api/collection/ENTRY_ID`: add an existing catalog entry to your collection, idempotently. An entry ID deliberately shared with another user can be used to add that entry; it does not grant access to the original requester's jobs.
+- `POST /api/collection/ENTRY_ID`: add an existing catalog entry to your collection, idempotently. Adding an entry does not grant access to the original requester's jobs.
 - `POST /api/collection/ENTRY_ID/remove`: remove only your membership, idempotently.
 
 Removing membership preserves the shared files, other users' membership, and request attribution. A later successful request adds membership again. Web purge is disabled in OIDC mode. Purge and rollback also refuse to delete media already registered in the collection catalog, even if membership has since been removed; canonical media deletion requires deliberate operator maintenance.
 
-Beets manifests include album IDs for both imports and reused tracks. Accession updates catalog metadata and paths when a later successful job observes the same Beets objects. Direct Beets moves, deletions, or database rebuilds are not automatically reconciled: preserve the Beets database and do not reuse its IDs for unrelated media. Changing an item's album assignment outside Accession also requires operator reconciliation.
+Beets manifests include album IDs for both imports and reused tracks. Accession updates catalog metadata and paths when a later successful job observes the same Beets objects. After editing the library outside Accession, run maintenance with imports stopped, using the service's environment and filesystem paths:
 
-The master library stays under `data/library`. This feature does not filter a player's library or generate per-user symlinks, filesystem exports, playlists, or metadata tags. Player authorization remains a separate integration.
+```sh
+accession reconcile-library
+accession export-collections
+```
+
+`reconcile-library` reads Beets without opening it for migration, updates known catalog paths and album/track metadata, and reports missing files, missing Beets objects, changed album assignments, and paths outside the master library. It preserves collection membership, job history, and catalog entries; it does not delete files or reassign tracks to different albums. Preserve the Beets database: reused IDs after a database rebuild cannot reliably identify the original music. The UI flags unavailable files, including before reconciliation.
+
+`export-collections` writes per-user snapshots under `ACCESSION_DATA/collections/USER_ID/ENTRY_ID/`, with individual track and cover symlinks into the master library. It includes only collection tracks, skips and reports unavailable files, and removes obsolete export links without deleting master files. Rerun it after membership or library changes; exports do not refresh automatically. Keep the generated directory dedicated to Accession: unexpected regular files and directory symlinks make the command refuse an update. Relative links remain valid when the data tree is mounted elsewhere with both `collections` and `library` beneath the same parent.
+
+The master library stays under `data/library`. Exports remain private by default and require explicit read/traverse access for the chosen player service. Mount the data read-only in a player, configure each user to see only their own export directory, and verify its access controls. Symlinks are library views, not filesystem isolation. Accession does not configure player authorization, playlists, or metadata tags. Removing an entry offers Undo and never deletes the shared files.
 
 ## Configuration and health
 

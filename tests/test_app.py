@@ -130,7 +130,9 @@ def test_main_page_styles_job_statuses_and_actions() -> None:
     assert 'class="status status-complete">complete</span>' in jobs_html
     assert 'class="button attention"' in jobs_html
     assert 'class="danger"' in jobs_html
-    assert index_html.count('class="primary"') == 2
+    assert 'action="/api/jobs/url"' in index_html
+    assert 'action="/api/jobs/archive"' in index_html
+    assert 'href="/#new-import"' in index_html
 
 
 def test_home_identifies_imported_album_and_job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -426,6 +428,7 @@ def test_album_review_searches_and_selects_release(tmp_path: Path, monkeypatch: 
     downloads.mkdir(parents=True)
     (downloads / "01.flac").write_bytes(b"one")
     (downloads / "02.flac").write_bytes(b"two")
+    (downloads / "cover.jpg").write_bytes(b"album cover")
     release_id = "12345678-1234-4234-8234-123456789abc"
     monkeypatch.setattr(
         "accession.app.load_album_candidates",
@@ -453,6 +456,9 @@ def test_album_review_searches_and_selects_release(tmp_path: Path, monkeypatch: 
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             response = await client.get(f"/jobs/{job['id']}/review")
             assert response.status_code == 200
+            assert f'src="/jobs/{job["id"]}/cover"' in response.text
+            assert (await client.get(f"/jobs/{job['id']}/cover")).content == b"album cover"
+            assert f'src="/jobs/{job["id"]}/cover"' in (await client.get(f"/jobs/{job['id']}")).text
             assert "New Album" in response.text
             assert "2/2 tracks" in response.text
             response = await client.post(

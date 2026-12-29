@@ -1,69 +1,18 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Review metadata · Accession</title>
-    <style>
-      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
-      body { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
-      form, article { border: 1px solid #8888; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
-      input, select, button { box-sizing: border-box; font: inherit; padding: .55rem; }
-      input[type=text], input[type=number], input[type=file] { display: block; margin: .35rem 0 1rem; width: 100%; }
-      table { width: 100%; border-collapse: collapse; }
-      th, td { padding: .35rem; text-align: left; vertical-align: top; }
-      button { cursor: pointer; border: 1px solid #8888; border-radius: .4rem; background: Canvas; }
-      button:hover:not(:disabled) { border-color: CanvasText; }
-      button:disabled { cursor: not-allowed; opacity: .35; }
-      button.primary { border-color: #2563eb; background: #2563eb; color: white; }
-      button.primary:hover { background: #1d4ed8; }
-      button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid #2563eb88; outline-offset: 2px; }
-      fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
-      legend { font-weight: 700; margin-bottom: .5rem; }
-      .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-      .segmented label { border: 1px solid #8888; border-radius: .45rem; padding: .65rem; cursor: pointer; }
-      .segmented label:has(input:checked) { border-color: #2563eb; box-shadow: inset 0 0 0 1px #2563eb; }
-      .advanced form { border: 0; padding: 0; margin: 0; }
-      .help, .source-path { color: #777; }
-      .bulk-edit { display: flex; gap: .75rem; align-items: center; margin: 1rem 0; }
-      .track-list input { min-width: 8rem; margin: 0; }
-      .track-list tbody tr { border-top: 1px solid #8884; }
-      .reorder { display: flex; gap: .25rem; white-space: nowrap; }
-      .reorder button { padding: .4rem .55rem; }
-      .drag-handle { cursor: grab; }
-      .dragging { opacity: .5; }
-      .error { border-color: #c33; }
-      .penalties { color: #b76b00; }
-      .preview { display: grid; gap: 1rem; grid-template-columns: minmax(8rem, 12rem) 1fr; align-items: center; }
-      .preview img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
-      .advanced { border: 1px solid #8888; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
-      .advanced summary { cursor: pointer; font-weight: 700; }
-      .advanced[open] summary { margin-bottom: 1rem; }
-      audio { width: 100%; }
-      code { overflow-wrap: anywhere; }
-      @media (max-width: 42rem) {
-        .segmented { grid-template-columns: 1fr; }
-        .bulk-edit { align-items: stretch; flex-direction: column; }
-        .track-list thead { display: none; }
-        .track-list, .track-list tbody, .track-list tr, .track-list td { display: block; width: 100%; }
-        .track-list tr { border: 1px solid #8888; border-radius: .5rem; margin: .75rem 0; padding: .65rem; }
-        .track-list td { box-sizing: border-box; padding: .3rem 0; }
-        .track-list td[data-label]::before { content: attr(data-label); display: block; font-size: .85rem; font-weight: 700; }
-      }
-    </style>
-  </head>
-  <body>
-    <main>
-      <p><a href="/">← Jobs</a> · <a href="/jobs/{{ job.id }}">Job details</a></p>
-      <h1>Review metadata</h1>
-      <p><strong>{{ job.source_label or job.kind }}</strong> · attempt {{ job.attempts }}<br><code>{{ job.source_name }}</code></p>
+{% extends "base.html" %}
+{% set active = 'imports' %}
+{% block title %}Review metadata · Accession{% endblock %}
+{% block content %}
+<div class="review-page">
+      <p class="breadcrumbs"><a href="/">Imports</a><span aria-hidden="true">/</span><a href="/jobs/{{ job.id }}">Import details</a></p>
+      <header class="page-heading"><div><h1>Review metadata</h1></div></header>
+      <details class="source-details"><summary>Source details</summary><p><strong>{{ job.source_label or job.kind }}</strong> · attempt {{ job.attempts }}<br><code>{{ job.source_name }}</code></p></details>
 
-      {% if not album_review %}
+      {% if cover_name or not album_review %}
       <article class="preview">
         {% if cover_name %}<img src="/jobs/{{ job.id }}/cover" alt="Current cover artwork">{% endif %}
         <div>
           <h2>Preview</h2>
-          <audio controls preload="metadata" src="/jobs/{{ job.id }}/media">Your browser cannot play this audio.</audio>
+          {% if not album_review %}<audio controls preload="metadata" src="/jobs/{{ job.id }}/media">Your browser cannot play this audio.</audio>{% endif %}
         </div>
       </article>
       {% endif %}
@@ -82,18 +31,20 @@
         {% else %}
         <input name="mode" type="hidden" value="tracks">
         {% endif %}
-        <label for="manual_artist">Track artist (default)</label>
+        <div class="metadata-grid">
+        <div class="field"><label for="manual_artist">Track artist (default)</label>
         <input id="manual_artist" name="artist" type="text" {% if not album_review %}required{% endif %} maxlength="500" value="{{ manual_metadata.artist or '' }}">
-        <p class="help">Used for tracks whose artist override is blank.</p>
-        <label for="manual_album">Album</label>
-        <input id="manual_album" name="album" type="text" maxlength="500" value="{{ manual_metadata.album or '' }}">
-        <label for="manual_albumartist">Album artist</label>
+        <p class="help">Used for tracks whose artist override is blank.</p></div>
+        <div class="field"><label for="manual_album">Album</label>
+        <input id="manual_album" name="album" type="text" maxlength="500" value="{{ manual_metadata.album or '' }}"></div>
+        <div class="field"><label for="manual_albumartist">Album artist</label>
         <input id="manual_albumartist" name="albumartist" type="text" maxlength="500" value="{{ manual_metadata.albumartist or '' }}">
-        <p class="help">Credits and groups the release as a whole; often the same as the track artist.</p>
-        <label for="manual_year">Year</label>
-        <input id="manual_year" name="year" type="number" min="1" max="9999" value="{{ manual_metadata.year or '' }}">
-        <label for="manual_genre">Genre</label>
-        <input id="manual_genre" name="genre" type="text" maxlength="500" value="{{ manual_metadata.genre or '' }}">
+        <p class="help">Credits and groups the release as a whole; often the same as the track artist.</p></div>
+        <div class="field"><label for="manual_year">Year</label>
+        <input id="manual_year" name="year" type="number" min="1" max="9999" value="{{ manual_metadata.year or '' }}"></div>
+        <div class="field"><label for="manual_genre">Genre</label>
+        <input id="manual_genre" name="genre" type="text" maxlength="500" value="{{ manual_metadata.genre or '' }}"></div>
+        </div>
         {% if album_review %}<div class="bulk-edit">
           <select id="artist-side" aria-label="Artist position in titles">
             <option value="auto">Auto-detect artist side</option>
@@ -186,7 +137,9 @@
           <button type="submit">Use {% if album_review %}release{% else %}recording{% endif %}</button>
         </form>
       </details>
-    </main>
+</div>
+{% endblock %}
+{% block scripts %}
     <script>
       const trackList = document.querySelector("#track-list");
       if (trackList) {
@@ -284,5 +237,4 @@
         });
       }
     </script>
-  </body>
-</html>
+{% endblock %}

@@ -346,7 +346,7 @@ class Worker:
         for job in self.store.running():
             try:
                 self._rollback_beets(str(job["id"]), int(job["attempts"]))
-            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
                 self.store.set_status(str(job["id"]), "failed", f"Recovery rollback failed: {error}", "rollback_failed")
                 logger.exception(
                     "Interrupted import rollback failed",
@@ -583,7 +583,11 @@ class Worker:
         manifest = self.config.output_events_dir / f"{job_id}-{attempt}.jsonl"
         if not manifest.is_file():
             return
-        self.store.ensure_purgeable(job_id)
+        try:
+            item_ids = [int(json.loads(line)["beets_item_id"]) for line in manifest.read_text().splitlines()]
+        except (KeyError, TypeError, ValueError) as error:
+            raise RuntimeError("Invalid Beets rollback manifest") from error
+        self.store.ensure_purgeable(job_id, item_ids=item_ids)
         result = subprocess.run(
             [sys.executable, "-m", "accession.beets_bridge", "rollback", str(manifest)],
             capture_output=True,
@@ -960,7 +964,7 @@ class Worker:
         except NeedsReviewError as error:
             try:
                 self._rollback_beets(job_id, attempt)
-            except (OSError, RuntimeError, subprocess.TimeoutExpired) as rollback_error:
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as rollback_error:
                 self._preserve(staging, rejected)
                 self.store.set_status(
                     job_id, "failed", f"Import rollback failed: {rollback_error}", "rollback_failed"
@@ -987,7 +991,7 @@ class Worker:
         except RejectedError as error:
             try:
                 self._rollback_beets(job_id, attempt)
-            except (OSError, RuntimeError, subprocess.TimeoutExpired) as rollback_error:
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as rollback_error:
                 self._preserve(staging, rejected)
                 self.store.set_status(
                     job_id, "failed", f"Import rollback failed: {rollback_error}", "rollback_failed"
@@ -1014,7 +1018,7 @@ class Worker:
         except Exception as error:
             try:
                 self._rollback_beets(job_id, attempt)
-            except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
                 logger.exception(
                     "Failed import rollback failed",
                     extra={"event": "rollback_failed", "job_id": job_id, "attempt": attempt, "source": job["kind"]},

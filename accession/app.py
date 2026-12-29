@@ -25,6 +25,7 @@ from .core import (
     review_root,
     tool_environment,
 )
+from .library import cover_for
 from .log import configure_logging, event
 from .plugins import ProviderRegistry, job_plan, load_registry
 from .state import Config, Store, normalize_year
@@ -218,17 +219,18 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
                 job["reviewable"] = False
         return jobs
 
-    def cover_for(paths: list[Path]) -> Path | None:
-        if len(paths) != 1:
-            return None
-        return next(
-            (
-                paths[0].with_name(name)
-                for name in ("cover.jpg", "cover.jpeg", "cover.png")
-                if paths[0].with_name(name).is_file()
-            ),
-            None,
-        )
+    def with_covers(entries: list[dict[str, object]]) -> list[dict[str, object]]:
+        paths: dict[str, list[Path]] = {}
+        for track in store.library_paths([str(entry["id"]) for entry in entries]):
+            paths.setdefault(track["entry_id"], []).append(Path(track["path"]))
+        return [
+            {**entry, "has_cover": cover_for(paths.get(entry["id"], []), config.library_dir) is not None,
+             "missing_tracks": sum(
+                 not path.resolve().is_relative_to(config.library_dir.resolve()) or not path.is_file()
+                 for path in paths.get(entry["id"], [])
+             )}
+            for entry in entries
+        ]
 
     @app.get("/health")
     def health() -> dict[str, object]:
@@ -351,7 +353,7 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
                 manual_metadata[field] = value
         if "year" in manual_metadata:
             manual_metadata["year"] = normalize_year(manual_metadata["year"])
-        cover = cover_for(paths)
+        cover = cover_for(paths, config.data_dir)
         plan = job_plan(config, job, registry)
         return templates.TemplateResponse(
             request,
@@ -394,7 +396,7 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
     @app.get("/jobs/{job_id}/cover")
     def review_cover(job_id: str) -> FileResponse:
         try:
-            path = cover_for(review_audio_files(config, store.get(job_id)))
+            path = cover_for(review_audio_files(config, store.get(job_id)), config.data_dir)
             if path is None:
                 raise HTTPException(404, "cover not found")
         except KeyError as error:
@@ -425,8 +427,13 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
             {
                 "job": job,
                 "attempts": attempts,
+                "entries": (
+                    with_covers(store.entries_for_job(job_id, request.state.user_id))
+                    if request.state.user_id else []
+                ),
                 "outputs": outputs,
                 "retained": retained,
+                "cover_name": cover_for([config.data_dir / path for path in retained], config.data_dir),
                 "events": diagnosis["events"],
                 "warnings": diagnosis["warnings"],
             },
@@ -613,10 +620,40 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
             raise HTTPException(403, "collections require OIDC sign-in")
         return request.state.user_id
 
+    @app.get("/library", response_class=HTMLResponse)
+    def library_page(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "collection.html",
+            {"entries": with_covers(store.catalog(collection_user(request))), "shared": True}
+        )
+
+    @app.get("/library/{entry_id}", response_class=HTMLResponse)
+    def library_entry(request: Request, entry_id: str) -> HTMLResponse:
+        try:
+            entry = store.library_entry(entry_id, collection_user(request))
+        except KeyError as error:
+            raise HTTPException(404, "library entry not found") from error
+        return templates.TemplateResponse(request, "entry.html", {"entry": with_covers([entry])[0]})
+
+    @app.get("/library/{entry_id}/cover")
+    def library_cover(request: Request, entry_id: str) -> FileResponse:
+        collection_user(request)
+        cover = cover_for([Path(track["path"]) for track in store.library_paths([entry_id])], config.library_dir)
+        if cover is None:
+            raise HTTPException(404, "cover not found")
+        return FileResponse(cover)
+
+    @app.get("/api/library")
+    def library(request: Request) -> dict[str, object]:
+        return {"entries": store.catalog(collection_user(request))}
+
     @app.get("/collection", response_class=HTMLResponse)
     def collection_page(request: Request) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "collection.html", {"entries": store.collection(collection_user(request))}
+            request, "collection.html", {
+                "entries": with_covers(store.collection(collection_user(request))),
+                "removed_entry": request.session.pop("removed_entry", None),
+            }
         )
 
     @app.get("/api/collection")
@@ -624,16 +661,21 @@ def create_app(config: Config | None = None, registry: ProviderRegistry | None =
         return {"entries": store.collection(collection_user(request))}
 
     @app.post("/api/collection/{entry_id}")
-    def add_collection_entry(request: Request, entry_id: str) -> RedirectResponse:
+    def add_collection_entry(
+        request: Request, entry_id: str, return_to: str = Form("/collection")
+    ) -> RedirectResponse:
+        if return_to not in {"/collection", "/library", f"/library/{entry_id}"}:
+            raise HTTPException(400, "invalid collection return page")
         try:
             store.add_to_collection(collection_user(request), entry_id)
         except KeyError as error:
             raise HTTPException(404, "library entry not found") from error
-        return RedirectResponse("/collection", status_code=303)
+        return RedirectResponse(return_to, status_code=303)
 
     @app.post("/api/collection/{entry_id}/remove")
     def remove_collection_entry(request: Request, entry_id: str) -> RedirectResponse:
-        store.remove_from_collection(collection_user(request), entry_id)
+        if store.remove_from_collection(collection_user(request), entry_id):
+            request.session["removed_entry"] = entry_id
         return RedirectResponse("/collection", status_code=303)
 
     return app

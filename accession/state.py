@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from importlib.resources import files
 from pathlib import Path
 
+from .beets_bridge import natural_path_key
 from .log import event
 
 TERMINAL_STATUSES = {"complete", "failed", "rejected", "needs_review", "cancelled", "interrupted"}
@@ -359,6 +360,10 @@ class Store:
                 "created_at TEXT NOT NULL, PRIMARY KEY (user_id, entry_id))",
             ):
                 connection.execute(statement)
+            connection.execute("CREATE INDEX IF NOT EXISTS library_tracks_entry_id ON library_tracks(entry_id)")
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS job_outputs_item_created ON job_outputs(beets_item_id, created_at DESC)"
+            )
             if "user_id" not in columns:
                 connection.execute("ALTER TABLE jobs ADD COLUMN user_id TEXT REFERENCES users(id)")
             connection.execute("CREATE INDEX IF NOT EXISTS jobs_user_id ON jobs(user_id, created_at)")
@@ -444,6 +449,33 @@ class Store:
                 "INSERT OR IGNORE INTO collection_entries VALUES (?, ?, ?)", (user_id, entry_id, now())
             )
 
+    def entries_for_job(self, job_id: str, user_id: str) -> list[dict[str, object]]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT library_entries.*, collection_entries.entry_id IS NOT NULL AS in_collection "
+                "FROM job_entries JOIN library_entries ON library_entries.id = job_entries.entry_id "
+                "LEFT JOIN collection_entries ON collection_entries.entry_id = library_entries.id "
+                "AND collection_entries.user_id = ? WHERE job_entries.job_id = ? "
+                "ORDER BY library_entries.artist, library_entries.title, library_entries.id",
+                (user_id, job_id),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def catalog(self, user_id: str) -> list[dict[str, object]]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT library_entries.id, library_entries.kind, library_entries.artist, library_entries.title, "
+                "COUNT(library_tracks.beets_item_id) AS track_count, "
+                "collection_entries.entry_id IS NOT NULL AS in_collection FROM library_entries "
+                "LEFT JOIN library_tracks ON library_tracks.entry_id = library_entries.id "
+                "LEFT JOIN collection_entries ON collection_entries.entry_id = library_entries.id "
+                "AND collection_entries.user_id = ? GROUP BY library_entries.id "
+                "ORDER BY library_entries.artist COLLATE NOCASE, "
+                "library_entries.title COLLATE NOCASE, library_entries.id",
+                (user_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def collection(self, user_id: str) -> list[dict[str, object]]:
         with self.connect() as connection:
             entries = connection.execute(
@@ -460,6 +492,68 @@ class Store:
             by_entry.setdefault(track["entry_id"], []).append(dict(track))
         return [{**dict(entry), "tracks": by_entry.get(entry["id"], [])} for entry in entries]
 
+    def library_paths(self, entry_ids: list[str]) -> list[dict[str, object]]:
+        if not entry_ids:
+            return []
+        placeholders = ", ".join("?" for _ in entry_ids)
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"SELECT entry_id, path FROM library_tracks WHERE entry_id IN ({placeholders})", entry_ids,
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    @contextmanager
+    def beets(self) -> Iterator[sqlite3.Connection]:
+        if not self.config.beets_database.is_file():
+            raise RuntimeError("Beets database does not exist")
+        connection = sqlite3.connect(self.config.beets_database.resolve().as_uri() + "?mode=ro", uri=True)
+        connection.row_factory = sqlite3.Row
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    def library_tracks(self, entry_id: str) -> list[dict[str, object]]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT library_tracks.*, "
+                "(SELECT title FROM job_outputs WHERE beets_item_id = library_tracks.beets_item_id "
+                "ORDER BY created_at DESC LIMIT 1) AS title "
+                "FROM library_tracks WHERE entry_id = ?", (entry_id,),
+            ).fetchall()
+        tracks = [dict(row) for row in rows]
+        if tracks and self.config.beets_database.is_file():
+            # Read canonical metadata without opening Beets, which may migrate its database.
+            with self.beets() as connection:
+                placeholders = ", ".join("?" for _ in tracks)
+                metadata = {row["id"]: dict(row) for row in connection.execute(
+                    f"SELECT id, title, disc, track FROM items WHERE id IN ({placeholders})",
+                    [track["beets_item_id"] for track in tracks],
+                )}
+            tracks = [{**track, **metadata.get(track["beets_item_id"], {})} for track in tracks]
+        return sorted(tracks, key=lambda track: (
+            track.get("disc") or 1, track.get("track") or 0, natural_path_key(Path(track["path"])),
+        ))
+
+    def library_entry(self, entry_id: str, user_id: str) -> dict[str, object]:
+        with self.connect() as connection:
+            entry = connection.execute(
+                "SELECT library_entries.*, collection_entries.entry_id IS NOT NULL AS in_collection "
+                "FROM library_entries LEFT JOIN collection_entries "
+                "ON collection_entries.entry_id = library_entries.id AND collection_entries.user_id = ? "
+                "WHERE library_entries.id = ?", (user_id, entry_id),
+            ).fetchone()
+            if entry is None:
+                raise KeyError(entry_id)
+            history = connection.execute(
+                "SELECT jobs.created_at, jobs.status, "
+                "CASE WHEN jobs.user_id = ? THEN jobs.id END AS job_id "
+                "FROM job_entries JOIN jobs ON jobs.id = job_entries.job_id "
+                "WHERE job_entries.entry_id = ? ORDER BY jobs.created_at DESC, jobs.id",
+                (user_id, entry_id),
+            ).fetchall()
+        return {**dict(entry), "tracks": self.library_tracks(entry_id), "history": [dict(row) for row in history]}
+
     def add_to_collection(self, user_id: str, entry_id: str) -> None:
         with self.connect() as connection:
             if connection.execute("SELECT 1 FROM library_entries WHERE id = ?", (entry_id,)).fetchone() is None:
@@ -468,11 +562,12 @@ class Store:
                 "INSERT OR IGNORE INTO collection_entries VALUES (?, ?, ?)", (user_id, entry_id, now())
             )
 
-    def remove_from_collection(self, user_id: str, entry_id: str) -> None:
+    def remove_from_collection(self, user_id: str, entry_id: str) -> bool:
         with self.connect() as connection:
-            connection.execute(
+            removed = connection.execute(
                 "DELETE FROM collection_entries WHERE user_id = ? AND entry_id = ?", (user_id, entry_id)
             )
+        return removed.rowcount > 0
 
     def add_event(
         self,
@@ -902,12 +997,17 @@ class Store:
             "warnings": warnings,
         }
 
-    def ensure_purgeable(self, job_id: str) -> None:
+    def ensure_purgeable(self, job_id: str, *, item_ids: list[int] | None = None) -> None:
+        if item_ids is None:
+            media_query = "SELECT 1 FROM job_outputs JOIN library_tracks USING (beets_item_id) WHERE job_id = ?"
+            parameters: list[object] = [job_id, job_id]
+        else:
+            placeholders = ", ".join("?" for _ in item_ids) or "NULL"
+            media_query = f"SELECT 1 FROM library_tracks WHERE beets_item_id IN ({placeholders})"
+            parameters = [job_id, *item_ids]
         with self.connect() as connection:
             published = connection.execute(
-                "SELECT 1 FROM job_entries WHERE job_id = ? UNION ALL "
-                "SELECT 1 FROM job_outputs JOIN library_tracks USING (beets_item_id) WHERE job_id = ? LIMIT 1",
-                (job_id, job_id),
+                "SELECT 1 FROM job_entries WHERE job_id = ? UNION ALL " + media_query + " LIMIT 1", parameters,
             ).fetchone()
         if published:
             raise ValueError("job resolves to collection media; remove collection membership instead of purging")

@@ -13,15 +13,29 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          dev = pkgs.writeShellApplication {
+            name = "accession-dev";
+            runtimeInputs = with pkgs; [
+              coreutils
+              mkcert
+              openssl
+              python313
+              uv
+            ];
+            text = builtins.readFile ./scripts/dev.sh;
+          };
         in
         pkgs.mkShellNoCC {
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
           UV_PYTHON = "${pkgs.python313}/bin/python";
           UV_PYTHON_DOWNLOADS = "never";
           packages = with pkgs; [
+            dev
             curl
             ffmpeg
             jq
+            mkcert
+            nssTools
             podman
             python313
             ruff

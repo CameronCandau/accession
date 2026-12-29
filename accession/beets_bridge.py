@@ -124,7 +124,7 @@ def metadata_list(root: Path) -> int:
 
 def duplicates(root: Path) -> int:
     from beets import config
-    from beets.library import Item, Library
+    from beets.library import Item, LibModel, Library
 
     library = Library(config["library"].as_filename(), directory=config["directory"].as_filename())
     keys = config["import"]["duplicate_keys"]["item"].as_str_seq()
@@ -132,8 +132,10 @@ def duplicates(root: Path) -> int:
     paths = (path for path in root.rglob("*") if path.is_file() and path.suffix.lower() in AUDIO_EXTENSIONS)
     for path in sorted(paths, key=natural_path_key):
         candidate = Item.from_path(path)
-        existing = next(iter(library.items(candidate.duplicates_query(keys))), None)
-        if existing is not None and existing.filepath.is_file():
+        # Item.duplicates_query excludes album tracks; intake can reuse both albums and singletons.
+        query = LibModel.duplicates_query(candidate, keys)
+        existing = next((item for item in library.items(query) if item.filepath.is_file()), None)
+        if existing is not None:
             results.append(
                 {
                     "source_path": str(path.relative_to(root)),

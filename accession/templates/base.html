@@ -1,0 +1,42 @@
+{% set signed_in = request is defined and request.state.user_id %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>{% block title %}Accession{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <aside class="sidebar">
+    <a class="brand" href="{{ '/library' if signed_in else '/' }}" aria-label="Accession home">
+      <span>Accession</span>
+    </a>
+    <nav class="main-nav" aria-label="Main navigation">
+      {% if signed_in %}
+      <a href="/library"{% if active == 'library' %} aria-current="page"{% endif %}><span aria-hidden="true">▤</span> Shared Library</a>
+      <a href="/collection"{% if active == 'collection' %} aria-current="page"{% endif %}><span aria-hidden="true">◉</span> My Collection</a>
+      {% endif %}
+      <a href="/"{% if active == 'imports' %} aria-current="page"{% endif %}><span aria-hidden="true">↓</span> Imports</a>
+    </nav>
+    <div class="sidebar-footer">
+      {% if signed_in %}
+      <form method="post" action="/auth/logout"><button class="signout" type="submit">Sign out <span aria-hidden="true">↗</span></button></form>
+      {% endif %}
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <a class="button primary" href="/#new-import"><span aria-hidden="true">+</span> Add music</a>
+    </header>
+    <main id="main-content" class="page" tabindex="-1">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

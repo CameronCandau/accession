@@ -1,241 +1,45 @@
-<!doctype html>
-<html lang="en">
+{% extends "base.html" %}
+{% set active = 'imports' %}
+{% block title %}Imports · Accession{% endblock %}
+{% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+{% block content %}
+<header class="page-heading">
+  <div><h1>Imports</h1></div>
+  <span class="page-count">{{ jobs | length }} recent job{{ '' if jobs | length == 1 else 's' }}</span>
+</header>
 
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Accession</title>
-  <script src="/static/htmx.min.js"></script>
-  <style>
-    :root {
-      color-scheme: light dark;
-      font: 16px/1.5 system-ui, sans-serif;
-      --accent: #2563eb;
-      --attention: #a16207;
-      --attention-contrast: white;
-      --danger: #b91c1c;
-      --success: #15803d;
-    }
+{% for status in auth if not status.authenticated %}
+<article class="notice warning"><strong>{{ status.label }}</strong><p>{{ status.message or (status.label ~ " is not authenticated.") }}</p></article>
+{% endfor %}
 
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --attention: #fbbf24;
-        --attention-contrast: #1c1917;
-        --danger: #f87171;
-        --success: #4ade80;
-      }
-    }
-
-    body {
-      max-width: 58rem;
-      margin: 2rem auto;
-      padding: 0 1rem;
-    }
-
-    form,
-    article {
-      border: 1px solid #8888;
-      border-radius: .5rem;
-      padding: 1rem;
-      margin: 1rem 0;
-    }
-
-    input,
-    button {
-      font: inherit;
-      padding: .55rem;
-    }
-
-    input[type=url],
-    input[type=file] {
-      display: block;
-      box-sizing: border-box;
-      margin: .5rem 0 1rem;
-      width: 100%;
-    }
-
-    button,
-    .button {
-      box-sizing: border-box;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      border: 1px solid #8888;
-      border-radius: .4rem;
-      background: Canvas;
-      color: CanvasText;
-      cursor: pointer;
-      line-height: 1.25;
-      padding: .5rem .7rem;
-      text-decoration: none;
-    }
-
-    button:hover,
-    .button:hover {
-      border-color: CanvasText;
-    }
-
-    button:focus-visible,
-    .button:focus-visible,
-    input:focus-visible {
-      outline: 3px solid #2563eb88;
-      outline-offset: 2px;
-    }
-
-    .primary,
-    .attention {
-      border-color: transparent;
-    }
-
-    .primary {
-      background: var(--accent);
-      color: white;
-    }
-
-    .attention {
-      background: var(--attention);
-      color: var(--attention-contrast);
-    }
-
-    .danger {
-      border-color: color-mix(in srgb, var(--danger) 55%, transparent);
-      color: var(--danger);
-    }
-
-    .primary:hover,
-    .attention:hover {
-      border-color: transparent;
-      filter: brightness(.9);
-    }
-
-    .jobs-scroll {
-      overflow-x: auto;
-    }
-
-    .jobs {
-      min-width: 44rem;
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    th,
-    td {
-      padding: .5rem;
-      border-bottom: 1px solid #8888;
-      text-align: left;
-      vertical-align: top;
-    }
-
-    .message {
-      max-width: 26rem;
-      overflow-wrap: anywhere;
-    }
-
-    .job-id,
-    .job-source {
-      font-size: .75rem;
-    }
-
-    .warning {
-      border-color: var(--attention);
-    }
-
-    .status {
-      --status-color: CanvasText;
-      display: inline-block;
-      border: 1px solid color-mix(in srgb, var(--status-color) 45%, transparent);
-      border-radius: 999px;
-      background: color-mix(in srgb, var(--status-color) 12%, Canvas);
-      color: var(--status-color);
-      font-size: .85rem;
-      font-weight: 650;
-      padding: .1rem .5rem;
-      white-space: nowrap;
-    }
-
-    .status-attention {
-      --status-color: var(--attention);
-    }
-
-    .status-failed {
-      --status-color: var(--danger);
-    }
-
-    .status-running {
-      --status-color: var(--accent);
-    }
-
-    .status-complete {
-      --status-color: var(--success);
-    }
-
-    .job-attention>td:first-child {
-      border-left: 3px solid var(--attention);
-    }
-
-    .job-failed>td:first-child {
-      border-left: 3px solid var(--danger);
-    }
-
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: .4rem;
-    }
-
-    .actions form {
-      display: inline-flex;
-      border: 0;
-      padding: 0;
-      margin: 0;
-    }
-
-    code {
-      overflow-wrap: anywhere;
-    }
-  </style>
-</head>
-
-<body>
-  <main>
-    <h1>Accession</h1>
-    {% if request and request.state.user_id %}
-    <nav><a href="/collection">My collection</a></nav>
-    <form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
-    {% endif %}
-    {% for status in auth if not status.authenticated %}
-    <article class="warning">
-      {{ status.message or (status.label ~ " is not authenticated.") }}
-    </article>
-    {% endfor %}
-
+<section id="new-import" aria-labelledby="new-import-title">
+  <div class="section-heading"><h2 id="new-import-title">Add to the library</h2></div>
+  <div class="import-grid">
     {% if url_providers %}
-    <form method="post" action="/api/jobs/url">
-      <h2>Import from URL</h2>
+    <form class="panel import-form" method="post" action="/api/jobs/url">
+      <h3>From a link</h3>
+      <p class="muted">{{ url_providers | map(attribute="label") | join(", ") }}</p>
       <label for="url">Source URL</label>
       <input id="url" name="url" type="url" required placeholder="https://...">
-      <label><input name="review" type="checkbox" value="true"> Review metadata before import</label>
-      <p>Supported sources: {{ url_providers | map(attribute="label") | join(", ") }}. Review source media before Beets imports it.</p>
+      <label class="check"><input name="review" type="checkbox" value="true"> Review metadata before import</label>
       <button class="primary" type="submit">Queue URL</button>
     </form>
     {% endif %}
-
-    <form method="post" action="/api/jobs/archive" enctype="multipart/form-data">
-      <h2>Import archive</h2>
-      <label for="archive">ZIP containing tagged audio</label>
+    <form class="panel import-form" method="post" action="/api/jobs/archive" enctype="multipart/form-data">
+      <h3>From your files</h3>
+      <p class="muted">A ZIP of tagged albums or individual tracks.</p>
+      <label for="archive">Choose a ZIP archive</label>
       <input id="archive" name="archive" type="file" accept=".zip,application/zip" required>
-      <label><input name="review" type="checkbox" value="true"> Review metadata before import</label>
+      <label class="check"><input name="review" type="checkbox" value="true"> Review metadata before import</label>
       <button class="primary" type="submit">Queue archive</button>
     </form>
+  </div>
+</section>
 
-    <section aria-live="polite">
-      <h2>Jobs</h2>
-      <div hx-get="/jobs-fragment" hx-trigger="every 3s" hx-swap="innerHTML">
-        {% include "jobs.html" %}
-      </div>
-    </section>
-  </main>
-</body>
-
-</html>
+<section class="queue-section" aria-labelledby="queue-title">
+  <div class="section-heading"><h2 id="queue-title">Import activity</h2><span>Updates automatically</span></div>
+  <div class="queue-panel" hx-get="/jobs-fragment" hx-trigger="every 3s" hx-swap="innerHTML" aria-live="polite" aria-relevant="additions text">
+    {% include "jobs.html" %}
+  </div>
+</section>
+{% endblock %}
